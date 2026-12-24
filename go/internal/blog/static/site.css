@@ -13,7 +13,7 @@
 *, *::before, *::after { border-radius: 0 !important; }
 html { scroll-padding-top: 30px; scrollbar-gutter: stable; }
 :root { --site-width: 1000px; --page-gutter: 20px; }
-.site-header, .site-search, main, .footer {
+.site-header, main, .footer {
     width: 100%;
     max-width: var(--site-width);
     margin-left: auto;
@@ -31,19 +31,10 @@ button { cursor: pointer; }
 .site-header .header-menu { gap: 12px; align-items: center; margin-left: auto; }
 .site-header .header-menu-item { font-size: 100%; padding: 13px 16px; }
 .site-header .header-menu-round { padding: 0; font-size: 20px; flex-shrink: 0; }
-.search-toggle { display: none; }
-html[data-js] .search-toggle { display: flex; }
-.site-search { display: flex; justify-content: flex-end; }
-html[data-js] .site-search:not(.site-search-visible) { display: none; }
-.site-search .header-search-form { position: relative; width: 100%; margin: 0 0 20px; }
-.site-search .header-search-form-input { margin: 0; padding-right: 55px; }
-.site-search .header-search-form-submit { top: 0; right: 4px; width: 45px; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .header-logo { color: var(--text-color); }
 .header-burger { display: none; }
 .language-picker { display: flex; align-items: center; gap: 8px; margin: 0; }
 .language-picker .button { margin: 0; }
-.language-picker .button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--text-color); }
-.language-notice { padding: 15px 20px; border-left: 2px solid var(--text-color); background: var(--block-bg-color); }
 main { margin-top: 20px; min-height: 50vh; }
 .list-heading { display: flex; align-items: center; justify-content: space-between; gap: 30px; margin: 25px 0 45px; }
 .list-heading h1 { font-size: 230%; text-align: left; padding: 0; margin: 0; }
@@ -275,3 +266,93 @@ summary { cursor: pointer; color: var(--link-color); }
 .admin-posts article > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 
 .page-post-delete .compact, .page-post-restore .compact { overflow-wrap: anywhere; }
+
+.prose audio { width: 100%; }
+.prose .track-controls {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 20px;
+    color: var(--text-color);
+    background: var(--block-bg-color);
+    font: 16px/1.35 var(--sans-font);
+    text-align: left;
+}
+.prose .track-controls button {
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: var(--link-color);
+    color: #000;
+    border: 0;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    cursor: pointer;
+}
+.prose .track-controls button:hover { background: #fff; }
+.track-controls svg { width: 24px; height: 24px; fill: currentColor; }
+.track-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.track-controls input[type="range"] {
+    display: block;
+    margin: 0;
+    width: 100%;
+    height: 24px;
+    padding: 0;
+    accent-color: var(--link-color);
+    cursor: pointer;
+}
+.prose .track-controls .track-time { width: auto; flex: none; white-space: nowrap; font-size: 13px; font-variant-numeric: tabular-nums; color: #bbb; }
+@media (max-width: 520px) {
+    .prose .track-controls { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; padding: 14px; }
+    .track-controls button { grid-row: span 2; }
+    .track-time { grid-column: 2; }
+}
+
+.line-icon { width: 1.1em; height: 1.1em; vertical-align: -.18em; flex: none; }
+.header-menu-item .line-icon { margin-right: .4em; }
+.header-menu-round .line-icon { margin: 0; }
+.entry-cover .card.panorama, .headline.panorama {
+    transition: transform .2s;
+    container-type: inline-size;
+    aspect-ratio: auto;
+    min-height: 0;
+    height: auto;
+    text-shadow: 0 2px 6px #000, 0 0 15px #000;
+}
+.panorama .headline-image, .panorama .headline-image .hero, .entry .panorama .cover {
+    display: block;
+    position: relative;
+    min-height: 0;
+    height: auto;
+}
+.panorama .headline-image-link { right: 2%; bottom: 3%; opacity: 1; font-size: clamp(12px, 1.6cqw, 15px); }
+.panorama .headline-image-link a { color: #ccc; }
+.panorama .headline-image-link a:hover { color: #fff; }
+.panorama .headline-info, .entry .panorama .card-info {
+    position: absolute;
+    top: 57%;
+    bottom: auto;
+    transform: translate3d(0, -50%, 0);
+    margin: 0;
+    padding: 0;
+}
+.panorama .cover-title, .panorama .card-info h2 { margin: .6cqw 0 0; padding: 0; }
+.panorama .headline-info-title, .entry .panorama .card-title {
+    transition: none;
+    display: block;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: white;
+    font-size: clamp(18px, 5.4cqw, 50px);
+    line-height: 1.06;
+}
+.panorama .card-meta { justify-content: center; padding: 0; }
+.panorama .card-meta, .panorama .simple-headline-date {
+    background: transparent;
+    color: white;
+    font-size: clamp(11px, 1.8cqw, 16px);
+    line-height: 1.15;
+}
+.panorama .simple-headline-date { display: block; padding: 0; }

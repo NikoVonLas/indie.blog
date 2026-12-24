@@ -27,7 +27,7 @@ func defaultAboutCard() AboutCard {
 	return AboutCard{
 		Name: "Денис Николас", Nickname: "NikoVonLas",
 		Description: "Делаю инструменты, которые можно запустить у себя: [платформу для Telegram-ботов](https://github.com/NikoVonLas/tg-bot-platform), [панель управления Jitsi](https://github.com/NikoVonLas/jitsi-admin-panel). Дорабатываю [Apple Notes MCP](https://github.com/NikoVonLas/apple-notes-mcp) для работы с заметками через ИИ.\n\nЗдесь собираю статьи, короткие заметки и опыт работы над своими проектами. Обживаю собственный уголок интернета — с постоянными ссылками, открытыми форматами и IndieWeb.",
-		Links:       []AboutLink{{"GitHub", "https://github.com/NikoVonLas", true}, {"Telegram", "https://t.me/nikovonlas", true}, {"RSS блога", "/rss/", false}},
+		Links:       []AboutLink{{"GitHub", "https://github.com/NikoVonLas", true}, {"Telegram", "https://t.me/m1ndstr3am", false}, {"RSS блога", "/rss/", false}},
 	}
 }
 func (s *Store) About(ctx context.Context) (AboutCard, string, error) {

@@ -60,7 +60,6 @@ type page struct {
 	Status                                                     int
 	Title, Mode, Message, CSRF, Lang, Query, Block, ReplyTo    string
 	ContentLang, PreferredLang, LanguageChoice, LanguageReturn string
-	ContentFallback                                            bool
 	ClientMessages                                             template.JS
 	LoginNext, LoginRedirect                                   string
 	Site                                                       Config
@@ -378,7 +377,6 @@ func (a *Server) render(w http.ResponseWriter, r *http.Request, p page) {
 		p.AboutHTML = a.md.Comment(card.Description)
 	}
 	if p.Mode == "post" {
-		p.ContentFallback = languageBase(p.Post.Lang) != languageBase(p.ContentLang)
 		p.StructuredData = a.structuredPost(p.Post)
 		p.AcceptsMentions = acceptsMentions(p.Post)
 		discovery := fmt.Sprintf(`<%s%s>; rel="alternate"; type="text/markdown", <%s/llms.txt?lang=%s>; rel="describedby"`, a.Config.BaseURL, p.Post.MarkdownURL(), a.Config.BaseURL, p.Post.Lang)

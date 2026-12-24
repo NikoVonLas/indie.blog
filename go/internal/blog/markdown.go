@@ -48,6 +48,10 @@ func (spoilerParser) Parse(parent ast.Node, r text.Reader, pc parser.Context) as
 	return n
 }
 
+const soundCloudPlayer = "https://w.soundcloud.com/player/?url="
+
+var soundCloudPath = regexp.MustCompile(`^/[a-zA-Z0-9_-]+/(sets/)?[a-zA-Z0-9_-]+/?$`)
+
 type mediaRenderer struct{}
 
 func (mediaRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
@@ -82,6 +86,20 @@ func renderImage(w util.BufWriter, source []byte, node ast.Node, enter bool) (as
 	}
 	fmt.Fprint(w, "<figure>")
 	switch {
+	case (u.Host == "soundcloud.com" || u.Host == "www.soundcloud.com") && soundCloudPath.MatchString(u.Path):
+		track := "https://soundcloud.com" + strings.TrimSuffix(u.Path, "/")
+		player := soundCloudPlayer + url.QueryEscape(track) + "&auto_play=false&show_comments=false&show_reposts=false&hide_related=true&visual=false"
+		height := 166
+		if strings.Count(strings.TrimSuffix(u.Path, "/"), "/") == 3 {
+			height = 450
+		}
+		if caption == "" {
+			caption = "SoundCloud"
+		}
+		fmt.Fprintf(w, `<iframe loading="lazy" title="%s" height="%d" src="%s"></iframe><figcaption><a href="%s">%s</a></figcaption>`, html.EscapeString(caption), height, html.EscapeString(player), html.EscapeString(track), html.EscapeString(caption))
+		caption = ""
+	case strings.HasSuffix(path, ".mp3"):
+		fmt.Fprintf(w, `<audio controls preload="metadata" src="%s"></audio>`, html.EscapeString(src))
 	case strings.HasSuffix(path, ".mp4") || strings.HasSuffix(path, ".webm"):
 		fmt.Fprintf(w, `<video controls preload="metadata" src="%s">%s</video>`, html.EscapeString(src), html.EscapeString(alt))
 	case u.Hostname() == "youtu.be" || u.Hostname() == "www.youtube.com" || u.Hostname() == "youtube.com":
@@ -111,12 +129,12 @@ type Markdown struct {
 
 func NewMarkdown() *Markdown {
 	p := bluemonday.UGCPolicy()
-	p.AllowElements("figure", "figcaption", "video", "details", "summary")
+	p.AllowElements("figure", "figcaption", "audio", "video", "details", "summary")
 	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
 	p.AllowAttrs("disabled", "checked").OnElements("input")
 	p.AllowAttrs("class", "id").Matching(regexp.MustCompile(`^[\p{L}\p{N}_ .:-]+$`)).Globally()
 	p.AllowAttrs("tabindex").Matching(regexp.MustCompile(`^0$`)).OnElements("span")
-	p.AllowAttrs("controls", "preload", "src").OnElements("video")
+	p.AllowAttrs("controls", "preload", "src").OnElements("video", "audio")
 	p.AllowAttrs("loading").OnElements("img", "iframe")
 	p.AllowAttrs("src").Matching(regexp.MustCompile(`^https?://`)).OnElements("iframe")
 	p.AllowAttrs("title", "allowfullscreen").OnElements("iframe")

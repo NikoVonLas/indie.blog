@@ -58,7 +58,12 @@ func isolateFrames(source string) string {
 	}
 	walkHTML(doc, func(n *html.Node) {
 		if n.Type == html.ElementNode && n.Data == "iframe" {
-			n.Attr = append(n.Attr, html.Attribute{Key: "sandbox", Val: embedSandbox}, html.Attribute{Key: "referrerpolicy", Val: "no-referrer"})
+			sandbox := embedSandbox
+			// The cross-origin SoundCloud widget needs its own origin for storage.
+			if strings.HasPrefix(attr(n, "src"), soundCloudPlayer) {
+				sandbox = "allow-scripts allow-same-origin allow-popups"
+			}
+			n.Attr = append(n.Attr, html.Attribute{Key: "sandbox", Val: sandbox}, html.Attribute{Key: "referrerpolicy", Val: "no-referrer"})
 		}
 	})
 	return bodyHTML(doc)

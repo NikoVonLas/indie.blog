@@ -133,12 +133,21 @@ func (a *Server) markdownBody(p Post, canonical string) (string, error) {
 			switch n.Data {
 			case "aside":
 				n.Data = "blockquote"
-			case "video", "iframe":
+			case "audio", "video", "iframe":
 				src := attrs["src"]
+				// SoundCloud figures already link to the original track in their caption.
+				if strings.HasPrefix(src, soundCloudPlayer) && n.NextSibling != nil && n.NextSibling.Data == "figcaption" {
+					n.Parent.RemoveChild(n)
+					return
+				}
+				label := "Видео"
+				if n.Data == "audio" {
+					label = "MP3"
+				}
 				n.Data = "a"
 				n.Attr = []html.Attribute{{Key: "href", Val: src}}
 				if n.FirstChild == nil {
-					n.AppendChild(&html.Node{Type: html.TextNode, Data: "Видео"})
+					n.AppendChild(&html.Node{Type: html.TextNode, Data: label})
 				}
 			case "input":
 				label := "☐ "

@@ -41,6 +41,26 @@ var Kinds = []string{"blog", "notes", "world", "gallery", "inside", "365", "repl
 var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}_-]{1,128}$`)
 var langPattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`)
 
+type CoverInfo struct {
+	Panorama bool   `json:"panorama"`
+	Alt      string `json:"alt"`
+	Credit   string `json:"credit"`
+	URL      string `json:"url"`
+}
+
+func (p Post) CoverInfo() CoverInfo {
+	var data struct {
+		Cover CoverInfo `json:"cover"`
+	}
+	if json.Unmarshal(p.Data, &data) != nil {
+		return CoverInfo{}
+	}
+	if !safeURL(data.Cover.URL) {
+		data.Cover.URL = ""
+	}
+	return data.Cover
+}
+
 func (p Post) URL() string {
 	return "/" + p.Kind + "/" + url.PathEscape(p.Slug) + "/?lang=" + url.QueryEscape(p.Lang)
 }
