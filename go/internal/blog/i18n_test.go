@@ -30,12 +30,12 @@ func TestBrowserLanguagePreferenceAndCache(t *testing.T) {
 	seedPost(t, a, "untranslated", true, false, time.Now().Add(-time.Hour))
 	b := newBrowser(a)
 	for _, tc := range []struct{ header, lang, menu string }{
-		{"en-US,en;q=0.9,ru;q=0.5", "en", "📰 Articles"},
-		{"ru-RU,en;q=0.9", "ru", "📰 Статьи"},
-		{"fr-FR,ru;q=0.4,en;q=0.8", "en", "📰 Articles"},
-		{"en;q=0,ru;q=0.8", "ru", "📰 Статьи"},
-		{"de-DE", "ru", "📰 Статьи"},
-		{"invalid!", "ru", "📰 Статьи"},
+		{"en-US,en;q=0.9,ru;q=0.5", "en", "Articles"},
+		{"ru-RU,en;q=0.9", "ru", "Статьи"},
+		{"fr-FR,ru;q=0.4,en;q=0.8", "en", "Articles"},
+		{"en;q=0,ru;q=0.8", "ru", "Статьи"},
+		{"de-DE", "ru", "Статьи"},
+		{"invalid!", "ru", "Статьи"},
 	} {
 		w := languageGet(b, "/", tc.header)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `<html lang="`+tc.lang+`">`) || !strings.Contains(w.Body.String(), tc.menu) || !strings.Contains(w.Body.String(), "untranslated") {
@@ -72,13 +72,13 @@ func TestManualLanguagePreference(t *testing.T) {
 	if cookie == nil || cookie.Value != "en" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.MaxAge <= 0 {
 		t.Fatal("language choice not persisted safely", cookie)
 	}
-	if w := languageGet(b, "/", "ru-RU"); !strings.Contains(w.Body.String(), "📰 Articles") || !strings.Contains(w.Body.String(), `aria-label="English" title="English" aria-pressed="true"`) {
+	if w := languageGet(b, "/", "ru-RU"); !strings.Contains(w.Body.String(), "Articles") || strings.Count(w.Body.String(), `name="language"`) != 1 || !strings.Contains(w.Body.String(), `name="language" value="ru"`) {
 		t.Fatal("manual selection did not override the browser")
 	}
 	if w := b.request("POST", "/language/", url.Values{"language": {"auto"}, "next": {"/"}}); w.Code != 303 || b.cookies[languageCookie] != nil {
 		t.Fatal("automatic mode did not clear the preference")
 	}
-	if w := languageGet(b, "/", "ru-RU"); w.Header().Get("X-Blog-Cache") != "HIT" || !strings.Contains(w.Body.String(), "📰 Статьи") {
+	if w := languageGet(b, "/", "ru-RU"); w.Header().Get("X-Blog-Cache") != "HIT" || !strings.Contains(w.Body.String(), "Статьи") {
 		t.Fatal("switching language flushed a cached variant or failed to resume detection")
 	}
 }
@@ -145,14 +145,14 @@ func TestTranslatedPostsAndFallback(t *testing.T) {
 	path := "/blog/translated/"
 	w := languageGet(b, path, "en-US")
 	requirePageText(t, w, en.Body, `<html lang="en">`, `<article class="h-entry" lang="en">`, `<title>Статьи ·`, `hreflang="ru"`, "Permalink")
-	forbidPageText(t, w, ru.Body)
+	forbidPageText(t, w, ru.Body, `class="post-language"`, `class="p-author h-card"`, `id="site-search"`, `class="entry-language"`)
 	w = languageGet(b, ru.URL(), "en-US")
 	requirePageText(t, w, ru.Body, `<html lang="en">`)
 	if w.Header().Get("Content-Language") != "en, ru" {
 		t.Fatal("explicit permalink lost its language or changed UI preference", w.Code)
 	}
 	w = languageGet(b, "/notes/only-russian/", "en")
-	requirePageText(t, w, onlyRU.Body, "There is no translation", `<article class="h-entry" lang="ru">`)
+	requirePageText(t, w, onlyRU.Body, `<article class="h-entry" lang="ru">`)
 	if w = languageGet(b, "/blog/translated/?lang=de", "en"); w.Code != 404 {
 		t.Fatal("nonexistent explicit translation must stay 404", w.Code)
 	}

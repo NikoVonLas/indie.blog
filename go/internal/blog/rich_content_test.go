@@ -230,3 +230,34 @@ func TestLinkPreviewMetadataAndSSRF(t *testing.T) {
 		t.Fatal("card lost during sanitization")
 	}
 }
+
+func TestMP3UploadAndSeek(t *testing.T) {
+	a := testApp(t)
+	owner := newBrowser(a)
+	owner.login(t, "owner")
+	owner.request("GET", "/profile/", nil)
+	frame := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 413)...)
+	for _, invalid := range [][]byte{[]byte("ID3"), []byte("ID3\x04\x00\x00\x7f\x7f\x7f\x7f"), []byte("<html>")} {
+		if w := uploadRequest(owner, "audio", invalid, true); w.Code != 400 {
+			t.Fatal("invalid MP3 accepted", w.Code)
+		}
+	}
+	member := newBrowser(a)
+	member.login(t, "member")
+	member.request("GET", "/profile/", nil)
+	if w := uploadRequest(member, "audio", frame, true); w.Code != 403 {
+		t.Fatal("member audio upload", w.Code)
+	}
+	w := uploadRequest(owner, "audio", frame, true)
+	var media struct{ URL string }
+	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &media) != nil || !strings.HasSuffix(media.URL, ".mp3") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	r := httptest.NewRequest("GET", "http://blog.test"+media.URL, nil)
+	r.Header.Set("Range", "bytes=1-3")
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, r)
+	if w.Code != 206 || w.Header().Get("Content-Type") != "audio/mpeg" || !bytes.Equal(w.Body.Bytes(), frame[1:4]) {
+		t.Fatal("range", w.Code, w.Header())
+	}
+}

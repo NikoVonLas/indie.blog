@@ -21,23 +21,24 @@
   };
   async function upload(file, target) {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { notify(window.blogText('Размер изображения — не больше 10 МБ.')); return; }
+    const audio = target === 'audio' || (target === 'body' && /\.mp3$/i.test(file.name));
+    if (file.size > 10 * 1024 * 1024) { notify(audio ? 'MP3 ≤ 10 MB' : window.blogText('Размер изображения — не больше 10 МБ.')); return; }
     pending++;
-    notify(window.blogText('Загружаю изображение…'));
+    notify(audio ? 'MP3…' : window.blogText('Загружаю изображение…'));
     try {
       const data = new FormData(); data.append('image', file);
-      const result = await request(`/uploads/?purpose=${target === 'avatar' ? 'avatar' : 'post'}`, data);
-      if (target === 'body') {
+      const result = await request(`/uploads/?purpose=${audio ? 'audio' : target === 'avatar' ? 'avatar' : 'post'}`, data);
+      if (audio || target === 'body') {
         const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\[\]\\\r\n]/g, '');
         if (form.querySelector('[name="raw_html"]')?.checked) {
-          insert(`\n<img src="${result.url}" alt="">\n`);
+          insert(audio ? `\n<audio controls preload="metadata" src="${result.url}"></audio>\n` : `\n<img src="${result.url}" alt="">\n`);
         } else insert(`\n![${alt}](${result.url})\n`);
       } else {
         const field = form.querySelector(`[name="${target}"]`);
         field.value = result.url;
         field.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      notify(window.blogText('Изображение загружено. Сохраните изменения.'));
+      notify(audio ? window.blogText('MP3 загружен. Сохраните изменения.') : window.blogText('Изображение загружено. Сохраните изменения.'));
     } catch (error) { notify(error.message || window.blogText('Не удалось загрузить изображение.')); }
     finally { pending--; }
   }
