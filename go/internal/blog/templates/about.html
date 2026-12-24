@@ -9,7 +9,7 @@
         {{.AboutHTML}}
     </div>
     {{if .About.Links}}<nav class="about-links" aria-label="{{t "Ссылки автора"}}">
-        {{range .About.Links}}<a href="{{.URL}}{{if eq .URL "/rss/"}}?lang={{$.PreferredLang}}{{end}}"{{if .Me}} rel="me"{{end}}>{{.Label}}</a>{{end}}
+        {{range .About.Links}}<a href="{{.URL}}{{if eq .URL "/rss/"}}?lang={{$.PreferredLang}}{{end}}"{{if .Me}} rel="me"{{end}}>{{if eq .URL "/rss/"}}{{t .Label}}{{else}}{{.Label}}{{end}}</a>{{end}}
     </nav>{{end}}
     {{if .User}}{{if .User.Admin}}<p class="about-edit-link"><a href="/godmode/about/">{{t "Редактировать карточку"}}</a></p>{{end}}{{end}}
 </section>
@@ -24,6 +24,8 @@
     <label>{{t "Имя"}}<input name="name" value="{{.About.Name}}" maxlength="128" required></label>
     <label>{{t "Ник"}}<input name="nickname" value="{{.About.Nickname}}" maxlength="128"></label>
     <label>{{t "Описание"}}<textarea name="description" rows="10" maxlength="10000">{{.About.Description}}</textarea></label>
+    <label>{{t "Имя на английском"}}<input lang="en" name="name_en" value="{{.About.NameEN}}" maxlength="128"></label>
+    <label>{{t "Описание на английском"}}<textarea lang="en" name="description_en" rows="6" maxlength="10000">{{.About.DescriptionEN}}</textarea></label>
     <p class="hint">{{t "Поддерживается Markdown: абзацы, выделение, списки и ссылки."}}</p>
     <label>{{t "Адрес фотографии"}}<input name="avatar" value="{{.About.Avatar}}" data-image-preview="about-photo-preview"></label>
     <label>{{t "Загрузить фотографию"}}<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" data-upload="avatar"></label>

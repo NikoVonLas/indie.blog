@@ -16,18 +16,21 @@ type AboutLink struct {
 	Me    bool   `json:"me"`
 }
 type AboutCard struct {
-	Name        string      `json:"name"`
-	Nickname    string      `json:"nickname"`
-	Description string      `json:"description"`
-	Avatar      string      `json:"avatar"`
-	Links       []AboutLink `json:"links"`
+	Name          string      `json:"name"`
+	NameEN        string      `json:"name_en,omitempty"`
+	DescriptionEN string      `json:"description_en,omitempty"`
+	Nickname      string      `json:"nickname"`
+	Description   string      `json:"description"`
+	Avatar        string      `json:"avatar"`
+	Links         []AboutLink `json:"links"`
 }
 
 func defaultAboutCard() AboutCard {
 	return AboutCard{
-		Name: "Денис Николас", Nickname: "NikoVonLas",
-		Description: "Делаю инструменты, которые можно запустить у себя: [платформу для Telegram-ботов](https://github.com/NikoVonLas/tg-bot-platform), [панель управления Jitsi](https://github.com/NikoVonLas/jitsi-admin-panel). Дорабатываю [Apple Notes MCP](https://github.com/NikoVonLas/apple-notes-mcp) для работы с заметками через ИИ.\n\nЗдесь собираю статьи, короткие заметки и опыт работы над своими проектами. Обживаю собственный уголок интернета — с постоянными ссылками, открытыми форматами и IndieWeb.",
-		Links:       []AboutLink{{"GitHub", "https://github.com/NikoVonLas", true}, {"Telegram", "https://t.me/m1ndstr3am", false}, {"RSS блога", "/rss/", false}},
+		Name: "Денис Николас", NameEN: "Denis", Nickname: "NikoVonLas",
+		DescriptionEN: "I build tools you can run yourself, including a [Telegram bot platform](https://github.com/NikoVonLas/tg-bot-platform) and a [Jitsi admin panel](https://github.com/NikoVonLas/jitsi-admin-panel). I also work on [Apple Notes MCP](https://github.com/NikoVonLas/apple-notes-mcp) to help people use AI with their notes.\n\nThis is where I share articles, short notes and what I learn from my projects. I’m making myself at home in my own corner of the internet, with permanent links, open formats and the IndieWeb.",
+		Description:   "Делаю инструменты, которые можно запустить у себя: [платформу для Telegram-ботов](https://github.com/NikoVonLas/tg-bot-platform), [панель управления Jitsi](https://github.com/NikoVonLas/jitsi-admin-panel). Дорабатываю [Apple Notes MCP](https://github.com/NikoVonLas/apple-notes-mcp) для работы с заметками через ИИ.\n\nЗдесь собираю статьи, короткие заметки и опыт работы над своими проектами. Обживаю собственный уголок интернета — с постоянными ссылками, открытыми форматами и IndieWeb.",
+		Links:         []AboutLink{{"GitHub", "https://github.com/NikoVonLas", true}, {"Telegram", "https://t.me/m1ndstr3am", false}, {"RSS блога", "/rss/", false}},
 	}
 }
 func (s *Store) About(ctx context.Context) (AboutCard, string, error) {
@@ -52,10 +55,10 @@ func (s *Store) SaveAbout(ctx context.Context, card AboutCard, previous string) 
 	return err == nil && result.RowsAffected() == 1, err
 }
 func (c AboutCard) validate() string {
-	if strings.TrimSpace(c.Name) == "" || utf8.RuneCountInString(c.Name) > 128 || utf8.RuneCountInString(c.Nickname) > 128 {
+	if strings.TrimSpace(c.Name) == "" || utf8.RuneCountInString(c.Name) > 128 || utf8.RuneCountInString(c.NameEN) > 128 || utf8.RuneCountInString(c.Nickname) > 128 {
 		return "Укажите имя до 128 символов; ник тоже должен быть не длиннее 128 символов."
 	}
-	if utf8.RuneCountInString(c.Description) > 10000 {
+	if utf8.RuneCountInString(c.Description) > 10000 || utf8.RuneCountInString(c.DescriptionEN) > 10000 {
 		return "Описание должно быть не длиннее 10 000 символов."
 	}
 	if len(c.Avatar) > 2048 || !safeURL(c.Avatar) {
@@ -84,7 +87,11 @@ func (a *Server) editAbout(w http.ResponseWriter, r *http.Request) {
 	message := ""
 	if r.Method == "POST" {
 		f := r.PostForm
-		card = AboutCard{Name: strings.TrimSpace(f.Get("name")), Nickname: strings.TrimSpace(f.Get("nickname")), Description: strings.TrimSpace(f.Get("description")), Avatar: strings.TrimSpace(f.Get("avatar"))}
+		card = AboutCard{
+			Name: strings.TrimSpace(f.Get("name")), NameEN: strings.TrimSpace(f.Get("name_en")),
+			Nickname: strings.TrimSpace(f.Get("nickname")), Avatar: strings.TrimSpace(f.Get("avatar")),
+			Description: strings.TrimSpace(f.Get("description")), DescriptionEN: strings.TrimSpace(f.Get("description_en")),
+		}
 		labels, urls, profiles := f["link_label"], f["link_url"], f["link_me"]
 		if len(labels) != len(urls) || len(labels) != len(profiles) {
 			http.Error(w, a.text(r, "Некорректные поля ссылок"), 400)

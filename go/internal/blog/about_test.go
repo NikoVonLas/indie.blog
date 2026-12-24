@@ -93,3 +93,29 @@ func TestAboutCardEditing(t *testing.T) {
 		t.Fatal("optional fields not cleared")
 	}
 }
+
+func TestAboutTranslations(t *testing.T) {
+	a := testApp(t)
+	owner := newBrowser(a)
+	owner.login(t, "owner")
+	owner.request("GET", "/godmode/about/", nil)
+	form := url.Values{
+		"name": {"Денис"}, "name_en": {"Denis"}, "nickname": {"NikoVonLas"},
+		"description": {"Тут мой бложик."}, "description_en": {"This is my **little blog**."},
+		"link_label": {"RSS блога"}, "link_url": {"/rss/"}, "link_me": {"no"}, "revision": {hash("")},
+	}
+	if w := owner.request("POST", "/godmode/about/", form); w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	b := newBrowser(a)
+	for _, lang := range []string{"en", "ru", "en"} {
+		w := languageGet(b, "/", lang)
+		if lang == "en" {
+			requirePageText(t, w, ">Denis</a>", "This is my <strong>little blog</strong>.", "RSS feed")
+			forbidPageText(t, w, "Тут мой бложик", "RSS блога")
+		} else {
+			requirePageText(t, w, ">Денис</a>", "Тут мой бложик.", "RSS блога")
+			forbidPageText(t, w, "This is my")
+		}
+	}
+}

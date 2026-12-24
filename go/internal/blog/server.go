@@ -373,6 +373,14 @@ func (a *Server) render(w http.ResponseWriter, r *http.Request, p page) {
 			a.fail(w, err)
 			return
 		}
+		if p.Lang == "en" {
+			if card.NameEN != "" {
+				card.Name = card.NameEN
+			}
+			if card.DescriptionEN != "" {
+				card.Description = card.DescriptionEN
+			}
+		}
 		p.About = card
 		p.AboutHTML = a.md.Comment(card.Description)
 	}
