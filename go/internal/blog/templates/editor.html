@@ -5,6 +5,7 @@
 <option value="wide" {{if eq $cover.Layout "wide"}}selected{{end}}>{{t "Широкая · заполнить кадр"}}</option>
 <option value="original" {{if or (not .Post.ID) (eq $cover.Layout "original")}}selected{{end}}>{{t "Пропорции исходника"}}</option>
 <option value="classic" {{if and .Post.ID (eq $cover.Layout "classic")}}selected{{end}}>{{t "Классическая"}}</option></select></label>
+<label><input type="checkbox" name="cover_grayscale" {{if $cover.Grayscale}}checked{{end}}>{{t "Чёрно-белая обложка"}}</label>
 <label>{{t "Обрезать справа (%)"}}<input type="number" min="0" max="50" step="any" name="cover_crop" value="{{$cover.CropRight}}"></label>
 <input type="hidden" name="cover_placement" value="{{with $cover.Placement}}{&quot;date_x&quot;:{{.DateX}},&quot;date_y&quot;:{{.DateY}},&quot;title_x&quot;:{{.TitleX}},&quot;title_y&quot;:{{.TitleY}}}{{end}}">
 <label>{{t "Подпись к фото"}}<input name="cover_credit" value="{{$cover.Credit}}"></label>

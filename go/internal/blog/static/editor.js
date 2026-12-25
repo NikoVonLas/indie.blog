@@ -65,6 +65,7 @@
     render(placement.value ? JSON.parse(placement.value) : null);
     const refresh = () => {
       demo.hidden = !field('image').value;
+      demo.toggleAttribute('data-grayscale', field('cover_grayscale').checked);
       demo.dataset.layout = field('cover_format').value;
       const classic = demo.dataset.layout === 'classic';
       demo.classList.toggle('panorama', !classic);

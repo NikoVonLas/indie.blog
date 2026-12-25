@@ -62,6 +62,7 @@ func (p *Post) setEditorCover(f url.Values) bool {
 		return true
 	}
 	c := CoverInfo{Format: f.Get("cover_format"), Alt: f.Get("cover_alt"), Credit: f.Get("cover_credit"), URL: f.Get("cover_url")}
+	c.Grayscale = f.Get("cover_grayscale") == "on"
 	if f.Get("cover_crop") != "" {
 		n, err := strconv.ParseFloat(f.Get("cover_crop"), 64)
 		if err != nil {
