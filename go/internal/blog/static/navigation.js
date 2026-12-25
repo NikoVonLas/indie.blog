@@ -25,6 +25,19 @@ window.blogText = (text) => {
       }
     }
 
+    const feed = document.querySelector('.entries');
+    if (feed && 'ResizeObserver' in window && feed.querySelector('.entry')) {
+      const resize = new ResizeObserver(entries => {
+        const gap = parseFloat(getComputedStyle(feed).columnGap) || 0;
+        for (const {target, contentRect} of entries) {
+          const rows = Math.ceil(contentRect.height + gap);
+          target.parentElement.style.setProperty('--rows', String(rows));
+        }
+      });
+      feed.querySelectorAll('.entry > .card').forEach(card => resize.observe(card));
+      feed.classList.add('masonry');
+    }
+
     const language = document.querySelector('.language-picker');
     language?.addEventListener('submit', () => {
       language.querySelector('[name="next"]').value = location.pathname + location.search + location.hash;

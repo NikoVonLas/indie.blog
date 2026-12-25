@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -55,6 +57,27 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.render(w, r, page{Mode: "admin", Title: a.text(r, "Публикации"), Posts: posts})
 }
+func (p *Post) setEditorCover(f url.Values) bool {
+	if !f.Has("cover_format") {
+		return true
+	}
+	c := CoverInfo{Format: f.Get("cover_format"), Alt: f.Get("cover_alt"), Credit: f.Get("cover_credit"), URL: f.Get("cover_url")}
+	if f.Get("cover_crop") != "" {
+		n, err := strconv.ParseFloat(f.Get("cover_crop"), 64)
+		if err != nil {
+			return false
+		}
+		c.CropRight = n
+	}
+	if f.Get("cover_placement") != "" {
+		c.Placement = &CoverPlacement{}
+		if json.Unmarshal([]byte(f.Get("cover_placement")), c.Placement) != nil {
+			return false
+		}
+	}
+	return p.setCover(c)
+}
+
 func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAdmin(w, r) {
 		return
@@ -93,7 +116,8 @@ func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 		p.RawHTML = f.Get("raw_html") == "on"
 		t, e := time.Parse("2006-01-02T15:04", f.Get("published_at"))
 		p.PublishedAt = t
-		if e != nil || !p.Valid() {
+		validCover := p.setEditorCover(f)
+		if e != nil || !validCover || !p.Valid() {
 			a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, Message: "Проверьте адрес, язык, ссылки и дату публикации (UTC)."})
 			return
 		}
