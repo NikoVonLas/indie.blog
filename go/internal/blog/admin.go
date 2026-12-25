@@ -78,6 +78,27 @@ func (p *Post) setEditorCover(f url.Values) bool {
 	return p.setCover(c)
 }
 
+func (a *Server) renderEditor(w http.ResponseWriter, r *http.Request, p Post, send bool, message string) {
+	v := page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, Message: message, POSSERequested: send}
+	if a.posseReady() == "" && !p.Deleted {
+		if p.ID != "" {
+			jobs, err := a.syndications(r.Context(), p.ID)
+			if err != nil {
+				a.fail(w, err)
+				return
+			}
+			for _, job := range jobs {
+				if job.Target == a.telegramTarget().UID {
+					v.POSSEHasJob = true
+					v.POSSESynced = job.URL != ""
+				}
+			}
+		}
+		v.POSSECanSend = !v.POSSEHasJob
+	}
+	a.render(w, r, v)
+}
+
 func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAdmin(w, r) {
 		return
@@ -116,15 +137,35 @@ func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 		p.RawHTML = f.Get("raw_html") == "on"
 		t, e := time.Parse("2006-01-02T15:04", f.Get("published_at"))
 		p.PublishedAt = t
+		send := f.Get("send_telegram") == "on"
 		validCover := p.setEditorCover(f)
 		if e != nil || !validCover || !p.Valid() {
-			a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, Message: "Проверьте адрес, язык, ссылки и дату публикации (UTC)."})
+			a.renderEditor(w, r, p, send, "Проверьте адрес, язык, ссылки и дату публикации (UTC).")
 			return
 		}
-		if e = a.SavePostEdit(r.Context(), &p); e != nil {
-			a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, Message: "Не удалось сохранить. Возможно, этот адрес и язык уже заняты."})
+		if send && a.posseReady() != "" {
+			a.renderEditor(w, r, p, send, a.posseReady())
 			return
 		}
+		if send && !possePublic(p) {
+			a.renderEditor(w, r, p, send, "Для отправки в Telegram опубликуйте открытую запись без внешнего адреса и будущей даты.")
+			return
+		}
+		saved := p
+		if send {
+			e = a.saveAndQueueTelegram(r.Context(), &saved)
+		} else {
+			e = a.SavePostEdit(r.Context(), &saved)
+		}
+		if errors.Is(e, errTelegramExists) {
+			a.renderEditor(w, r, p, false, "Отправка уже запрошена. Обновите страницу перед сохранением правок.")
+			return
+		}
+		if e != nil {
+			a.renderEditor(w, r, p, send, "Не удалось сохранить. Возможно, этот адрес и язык уже заняты.")
+			return
+		}
+		p = saved
 		if p.Deleted {
 			http.Redirect(w, r, "/godmode/posts/"+p.ID+"/", http.StatusSeeOther)
 			return
@@ -132,15 +173,7 @@ func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, p.URL(), 303)
 		return
 	}
-	var synced bool
-	if p.ID != "" && a.posseReady() == "" {
-		err := a.Store.DB.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM syndications WHERE post_id=$1 AND target=$2 AND url<>'')`, p.ID, a.telegramTarget().UID).Scan(&synced)
-		if err != nil {
-			a.fail(w, err)
-			return
-		}
-	}
-	a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, POSSESynced: synced})
+	a.renderEditor(w, r, p, false, "")
 }
 func (a *Server) export(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAdmin(w, r) {
