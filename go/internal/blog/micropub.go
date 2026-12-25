@@ -216,7 +216,29 @@ func (a *Server) applyMP(p *Post, props mpProperties, changed map[string]bool) e
 	}
 	return nil
 }
-func (p Post) micropubExtras() string {
+func (p Post) SyndicationURLs() []string {
+	var urls []string
+	props := mpData(p).Properties
+	for _, v := range p.syndicationLinks(props) {
+		if s, ok := v.(string); ok && mpURL(s) && !slices.Contains(urls, s) {
+			urls = append(urls, s)
+		}
+	}
+	return urls
+}
+func syndicationLabel(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if strings.EqualFold(u.Hostname(), "t.me") {
+		return "Telegram"
+	}
+	return u.Hostname()
+}
+
+func (p Post) micropubExtras() string { return p.renderExtras(true) }
+func (p Post) renderExtras(includeSyndication bool) string {
 	props := mpData(p).Properties
 	if props == nil {
 		props = mpProperties{}
@@ -224,6 +246,9 @@ func (p Post) micropubExtras() string {
 	props["syndication"] = p.syndicationLinks(props)
 	var out strings.Builder
 	for _, rel := range []struct{ key, label string }{{"in-reply-to", "Ответ на"}, {"like-of", "Нравится"}, {"repost-of", "Репост"}, {"bookmark-of", "Закладка"}, {"syndication", "Также опубликовано"}} {
+		if rel.key == "syndication" && !includeSyndication {
+			continue
+		}
 		for _, v := range props[rel.key] {
 			s, ok := v.(string)
 			if !ok || !mpURL(s) {

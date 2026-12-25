@@ -66,16 +66,16 @@ func TestPOSSEFormatting(t *testing.T) {
 	a := &Server{Config: Config{BaseURL: "https://blog.example"}, md: NewMarkdown()}
 	p := Post{Kind: "notes", Slug: "unicode", Lang: "ru", Title: "Title <&>", Body: strings.Repeat("😀Ж", 4000)}
 	text := a.telegramText(p)
-	if utf16Length(text) > 4096 || !strings.HasSuffix(text, "https://blog.example"+p.URL()) || !strings.Contains(text, "…") {
+	if strings.Contains(text, p.Title) || utf16Length(text) > 4096 || !strings.HasSuffix(text, "https://blog.example"+p.URL()) || !strings.Contains(text, "…") {
 		t.Fatal("bad truncation or lost canonical")
 	}
 	p.Kind = "blog"
 	p.Summary = "Short summary"
 	p.Body = "Secret full article"
-	if text = a.telegramText(p); !strings.Contains(text, p.Summary) || strings.Contains(text, p.Body) {
+	if text = a.telegramText(p); !strings.HasPrefix(text, p.Title+"\n\n") || !strings.Contains(text, p.Summary) || strings.Contains(text, p.Body) {
 		t.Fatal(text)
 	}
-	if plain := possePlain(`<p>Hello <b>world</b></p><script>script</script><iframe>frame</iframe><details>hidden</details><span class="spoiler">secret</span>`); strings.Contains(plain, "secret") || strings.Contains(plain, "hidden") || strings.Contains(plain, "script") || !strings.Contains(plain, "Hello world") {
+	if plain, _, _ := posseContent(`<p>Hello <b>world</b></p><script>script</script><iframe>frame</iframe><details>hidden</details><span class="spoiler">secret</span>`, "", ""); strings.Contains(plain, "secret") || strings.Contains(plain, "hidden") || strings.Contains(plain, "script") || !strings.Contains(plain, "Hello world") {
 		t.Fatal(plain)
 	}
 	for _, s := range []string{"https://t.me/testchannel/1?evil=1", "https://t.me/testchannel/0", "https://t.me/testchannel/../5", "https://t.me/other/1"} {
@@ -96,7 +96,7 @@ func TestPOSSEQueueDedupAndLinks(t *testing.T) {
 		}
 		var payload map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&payload)
-		if payload["chat_id"] != "@testchannel" || payload["text"] != a.telegramText(p) || payload["parse_mode"] != nil {
+		if payload["chat_id"] != "@testchannel" || !strings.HasSuffix(payload["text"].(string), "Оригинал") || payload["entities"] == nil || payload["parse_mode"] != nil {
 			t.Error("wrong payload")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(telegramSuccess)), Header: http.Header{}}, nil

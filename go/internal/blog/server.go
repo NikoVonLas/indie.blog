@@ -51,10 +51,12 @@ type commentView struct {
 	HTML template.HTML
 }
 type page struct {
+	POSSETracks                                                []telegramTrack
 	POSSECanSend                                               bool
 	Syndications                                               []Syndication
 	POSSETarget                                                SyndicationTarget
-	POSSEPreview, POSSERevision, POSSEReason                   string
+	POSSEPreview                                               []telegramSpan
+	POSSERevision, POSSEReason                                 string
 	PasskeyKeys                                                []adminKey
 	FirstPasskey                                               bool
 	Status                                                     int
@@ -118,7 +120,7 @@ func NewServer(ctx context.Context, s *Store, c Config) (*Server, error) {
 	}
 	app.templates = make(map[string]*template.Template)
 	for _, lang := range []string{"ru", "en"} {
-		funcs := template.FuncMap{"date": func(t time.Time) string { return t.Format("02.01.2006") }, "iso": func(t time.Time) string { return t.UTC().Format(time.RFC3339) }, "inputDate": func(t time.Time) string { return t.UTC().Format("2006-01-02T15:04") }, "label": func(kind string) string { return app.translate(lang, kindLabel(kind)) }, "t": func(text string) string { return app.translate(lang, text) }, "languageName": languageName}
+		funcs := template.FuncMap{"date": func(t time.Time) string { return t.Format("02.01.2006") }, "iso": func(t time.Time) string { return t.UTC().Format(time.RFC3339) }, "inputDate": func(t time.Time) string { return t.UTC().Format("2006-01-02T15:04") }, "label": func(kind string) string { return app.translate(lang, kindLabel(kind)) }, "t": func(text string) string { return app.translate(lang, text) }, "languageName": languageName, "syndicationLabel": syndicationLabel}
 		app.templates[lang], e = template.New("site").Funcs(funcs).ParseFS(assets, "templates/*.html")
 		if e != nil {
 			return nil, e

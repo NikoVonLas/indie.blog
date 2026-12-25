@@ -5,7 +5,8 @@
 <p>{{t "Оригинал остаётся в блоге. В канале появится копия со ссылкой на запись."}}</p>
 {{if .POSSETarget.UID}}<p>{{t "Канал:"}} <a href="{{.POSSETarget.UID}}" target="_blank" rel="noopener">{{.POSSETarget.Name}}</a></p>{{end}}
 <h2>{{t "Предпросмотр сообщения"}}</h2>
-<pre class="posse-preview">{{.POSSEPreview}}</pre>
+{{range .POSSETracks}}<figure><audio controls preload="none" src="/media/{{.ID}}.mp3"></audio>{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>{{end}}
+<pre class="posse-preview">{{range .POSSEPreview}}{{if .URL}}<a href="{{.URL}}" rel="noopener" target="_blank">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</pre>
 <p class="hint">{{t "Отправляется сохранённая версия записи. Длинный текст сокращается; форматирование, изображения и интерактивные блоки доступны по ссылке на оригинал. Правки и удаление в блоге не меняют уже отправленное сообщение."}}</p>
 {{if .POSSEReason}}<p class="message">{{.POSSEReason}}</p>{{else if .POSSECanSend}}
 <form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="send"><input type="hidden" name="revision" value="{{.POSSERevision}}"><button>{{t "Опубликовать в канале"}}</button></form>
