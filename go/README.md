@@ -268,7 +268,9 @@ Micropub принимает Bearer в заголовке `Authorization` или 
 
 ### POSSE → Telegram
 
-В редакторе сохранённой записи нажмите **«Отправить в Telegram»**: откроется предпросмотр и кнопка публикации в канале. Статья отправляется как заголовок + описание (до 700 символов UTF-16) + ссылка; заметка — как текст + ссылка. Сообщение ограничено 4096 единицами UTF-16, ссылка всегда сохраняется. Markdown преобразуется в обычный текст; скрипты, iframe и скрытые спойлеры не копируются. Telegram может добавить превью оригинальной страницы с обложкой. Правки и удаления в блоге не меняют уже опубликованную копию.
+Use **Отправить в Telegram** on a saved post to review the message. Articles include a title and a summary of up to 700 UTF-16 units. Notes omit the title. The 4096-unit budget reserves space for the original URL, displayed as a linked “Оригинал” or “Original”. Inline HTTP(S) links and paragraph spacing survive conversion.
+
+Local MP3 uploads appear as players in a single [rich message](https://core.telegram.org/bots/api#sendrichmessage). The worker reads audio from the database, skips hidden and external media, and sends repeated uploads once. Combined audio is limited to 30 MiB. A missing or invalid file stops delivery. Edits and deletions do not change previously sent copies.
 
 Настройки процесса приложения:
 

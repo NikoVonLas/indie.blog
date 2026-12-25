@@ -9,11 +9,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 
 	"golang.org/x/net/html"
@@ -73,50 +75,98 @@ func (a *Server) syndicationTargets() []SyndicationTarget {
 }
 func possePublic(p Post) bool { return p.Public(time.Now()) && !p.MembersOnly && p.ExternalURL == "" }
 
+type telegramSpan struct{ Text, URL string }
+type telegramLink struct {
+	start, end int
+	url        string
+}
+
 // Keep paragraph boundaries, but never copy script, embed or hidden spoiler contents.
-func possePlain(raw string) string {
+func posseContent(raw, origin, permalink string) (string, []telegramTrack, []telegramLink) {
+	var links []telegramLink
+	var tracks []telegramTrack
+	seen := map[string]bool{}
+	captions := map[*html.Node]bool{}
 	doc, e := html.Parse(strings.NewReader(raw))
 	if e != nil {
-		return ""
+		return "", nil, nil
 	}
 	var out strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	pending := ""
+	write := func(text, href string) {
+		for _, r := range text {
+			if unicode.IsSpace(r) {
+				if r == '\n' {
+					pending = "\n\n"
+				} else if pending == "" {
+					pending = " "
+				}
+				continue
+			}
+			beforeSpace := out.Len()
+			if out.Len() > 0 {
+				out.WriteString(pending)
+			}
+			pending = ""
+			start := out.Len()
+			out.WriteRune(r)
+			if href != "" {
+				if len(links) > 0 && links[len(links)-1].url == href && links[len(links)-1].end == beforeSpace {
+					links[len(links)-1].end = out.Len()
+				} else {
+					links = append(links, telegramLink{start, out.Len(), href})
+				}
+			}
+		}
+	}
+	var walk func(*html.Node, string)
+	walk = func(n *html.Node, href string) {
 		if n.Type == html.ElementNode {
-			switch n.Data {
-			case "script", "style", "iframe", "template", "details":
+			if captions[n] || posseHidden(n) {
 				return
 			}
 			if strings.Contains(attr(n, "class"), "spoiler") {
-				out.WriteString("[спойлер]")
+				write("[спойлер]", "")
 				return
 			}
 			switch n.Data {
+			case "a":
+				ref := strings.TrimSpace(attr(n, "href"))
+				if u, err := url.Parse(ref); err == nil && ref != "" {
+					if resolved := absoluteURL(permalink, u.String()); mpURL(resolved) {
+						href = resolved
+					}
+				}
+			case "audio":
+				tr, caption := localTrack(n, origin)
+				if tr.ID != "" {
+					if !seen[tr.ID] {
+						tracks = append(tracks, tr)
+						seen[tr.ID] = true
+					}
+					if caption != nil {
+						captions[caption] = true
+					}
+				}
 			case "p", "div", "br", "li", "h1", "h2", "h3", "blockquote", "pre":
-				out.WriteByte('\n')
+				pending = "\n\n"
 			}
 		}
 		if n.Type == html.TextNode {
-			out.WriteString(n.Data)
+			write(n.Data, href)
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
+			walk(c, href)
 		}
 		if n.Type == html.ElementNode {
 			switch n.Data {
 			case "p", "div", "li", "h1", "h2", "h3", "blockquote", "pre":
-				out.WriteByte('\n')
+				pending = "\n\n"
 			}
 		}
 	}
-	walk(doc)
-	lines := []string{}
-	for _, line := range strings.Split(out.String(), "\n") {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, "\n\n")
+	walk(doc, "")
+	return out.String(), tracks, links
 }
 func utf16Length(s string) int { return len(utf16.Encode([]rune(s))) }
 func truncateTelegram(s string, limit int) string {
@@ -139,24 +189,69 @@ func truncateTelegram(s string, limit int) string {
 	return strings.TrimSpace(out.String()) + "…"
 }
 func (a *Server) telegramText(p Post) string {
-	body := possePlain(string(a.md.Render(p.Body, p.RawHTML)))
+	body, _, _ := a.telegramContent(p)
+	return body
+}
+func (a *Server) telegramContent(p Post) (string, []telegramTrack, []telegramSpan) {
+	permalink := a.Config.BaseURL + p.URL()
+	body, tracks, links := posseContent(string(a.md.Render(p.Body, p.RawHTML)), a.Config.BaseURL, permalink)
 	if p.Kind == "blog" {
 		switch {
 		case p.Summary != "":
 			body = p.Summary
+			links = nil
 		case p.Subtitle != "":
 			body = p.Subtitle
+			links = nil
 		}
 		body = truncateTelegram(body, 700)
 	}
-	if p.Title != "" {
-		body = strings.TrimSpace(p.Title + "\n\n" + body)
+	prefix := ""
+	if p.Kind == "blog" && strings.TrimSpace(p.Title) != "" {
+		prefix = strings.TrimSpace(p.Title) + "\n\n"
 	}
-	suffix := "\n\n" + a.Config.BaseURL + p.URL()
-	return truncateTelegram(body, 4096-utf16Length(suffix)) + suffix
+	suffix := "\n\n" + permalink
+	plain := strings.TrimSpace(truncateTelegram(prefix+body, 4096-utf16Length(suffix)))
+	var spans []telegramSpan
+	last := 0
+	for _, l := range links {
+		start, end := len(prefix)+l.start, len(prefix)+l.end
+		if end > len(plain) || plain[start:end] != body[l.start:l.end] {
+			break
+		}
+		if start > last {
+			spans = append(spans, telegramSpan{Text: plain[last:start]})
+		}
+		spans = append(spans, telegramSpan{Text: plain[start:end], URL: l.url})
+		last = end
+	}
+	if plain != "" {
+		spans = append(spans, telegramSpan{Text: plain[last:] + "\n\n"})
+	}
+	label := "Оригинал"
+	if p.Lang == "en" {
+		label = "Original"
+	}
+	spans = append(spans, telegramSpan{Text: label, URL: permalink})
+	return strings.TrimSpace(plain + suffix), tracks, spans
+}
+func telegramPayload(channel string, spans []telegramSpan) []byte {
+	var out strings.Builder
+	var entities []map[string]any
+	offset := 0
+	for _, span := range spans {
+		size := utf16Length(span.Text)
+		if span.URL != "" {
+			entities = append(entities, map[string]any{"type": "text_link", "url": span.URL, "offset": offset, "length": size})
+		}
+		out.WriteString(span.Text)
+		offset += size
+	}
+	payload, _ := json.Marshal(map[string]any{"chat_id": channel, "text": out.String(), "entities": entities, "link_preview_options": map[string]any{"url": spans[len(spans)-1].URL, "prefer_large_media": true}})
+	return payload
 }
 func posseRevision(p Post, body, target string) string {
-	return hash(p.UpdatedAt.Format(time.RFC3339Nano) + "\n" + body + "\n" + target)
+	return hash(p.Body + "\n" + p.Kind + "\n" + p.UpdatedAt.Format(time.RFC3339Nano) + "\n" + body + "\n" + target)
 }
 
 const syndicationCols = `id,post_id,target,state,body,url,detail,revision,attempts`
@@ -285,8 +380,8 @@ func (a *Server) possePage(w http.ResponseWriter, r *http.Request) {
 			canSend = false
 		}
 	}
-	body := a.telegramText(p)
-	a.render(w, r, page{Mode: "posse", Title: a.text(r, "Отправить в Telegram"), Post: p, Syndications: jobs, POSSETarget: target, POSSEPreview: body, POSSERevision: posseRevision(p, body, target.UID), POSSEReason: reason, POSSECanSend: canSend})
+	body, tracks, spans := a.telegramContent(p)
+	a.render(w, r, page{Mode: "posse", Title: a.text(r, "Отправить в Telegram"), Post: p, Syndications: jobs, POSSETarget: target, POSSEPreview: spans, POSSETracks: tracks, POSSERevision: posseRevision(p, body, target.UID), POSSEReason: reason, POSSECanSend: canSend})
 }
 func telegramMessageURL(raw, target string) bool {
 	if !strings.HasPrefix(raw, target+"/") {
@@ -312,14 +407,24 @@ func saveSyndicationLink(ctx context.Context, db executor, p Post, link string) 
 	return e
 }
 
-// sendMessage has no idempotency key. Ambiguous results must never be retried automatically.
-func (a *Server) sendTelegram(ctx context.Context, body string) (state, link, detail string, retry int) {
-	payload, _ := json.Marshal(map[string]any{"chat_id": a.Config.TelegramChannel, "text": body, "link_preview_options": map[string]any{"url": body[strings.LastIndex(body, "\n")+1:], "prefer_large_media": true}})
-	req, e := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.Config.TelegramBotToken+"/sendMessage", bytes.NewReader(payload))
+// Telegram has no idempotency key. Ambiguous results must never be retried automatically.
+func (a *Server) sendTelegram(ctx context.Context, tx Transaction, spans []telegramSpan, tracks []telegramTrack) (state, link, detail string, retry int) {
+	payload := telegramPayload(a.Config.TelegramChannel, spans)
+	method, contentType := "sendMessage", "application/json"
+	var data io.Reader = bytes.NewReader(payload)
+	if len(tracks) > 0 {
+		method = "sendRichMessage"
+		var err error
+		data, contentType, err = a.richAudio(ctx, tx, spans, tracks)
+		if err != nil {
+			return "failed", "", "Проверьте MP3 и общий размер вложений (до 30 МБ).", 0
+		}
+	}
+	req, e := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.Config.TelegramBotToken+"/"+method, data)
 	if e != nil {
 		return "failed", "", "Не удалось подготовить отправку.", 0
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	res, e := a.posseHTTP.Do(req)
 	if e != nil {
 		return "uncertain", "", "Нет подтверждения Telegram. Проверьте канал перед следующей отправкой.", 0
@@ -333,7 +438,15 @@ func (a *Server) sendTelegram(ctx context.Context, body string) (state, link, de
 			RetryAfter int `json:"retry_after"`
 		} `json:"parameters"`
 		Result struct {
-			ID   int64                           `json:"message_id"`
+			ID   int64 `json:"message_id"`
+			Rich struct {
+				Blocks []struct {
+					Type  string `json:"type"`
+					Audio struct {
+						FileID string `json:"file_id"`
+					} `json:"audio"`
+				} `json:"blocks"`
+			} `json:"rich_message"`
 			Chat struct{ Type, Username string } `json:"chat"`
 		} `json:"result"`
 	}
@@ -341,6 +454,17 @@ func (a *Server) sendTelegram(ctx context.Context, body string) (state, link, de
 		return "uncertain", "", "Не удалось прочитать подтверждение Telegram. Проверьте канал.", 0
 	}
 	if reply.OK && reply.Result.ID > 0 && reply.Result.Chat.Type == "channel" && strings.EqualFold(reply.Result.Chat.Username, strings.TrimPrefix(a.Config.TelegramChannel, "@")) {
+		if len(tracks) > 0 {
+			count := 0
+			for _, block := range reply.Result.Rich.Blocks {
+				if block.Type == "audio" && block.Audio.FileID != "" {
+					count++
+				}
+			}
+			if count != len(tracks) {
+				return "uncertain", "", "Проверьте аудио в опубликованном сообщении.", 0
+			}
+		}
 		return "sent", a.telegramTarget().UID + "/" + strconv.FormatInt(reply.Result.ID, 10), "", 0
 	}
 	if !reply.OK && reply.ErrorCode == 429 && reply.Parameters.RetryAfter > 0 {
@@ -403,10 +527,10 @@ func (a *Server) processSyndication(ctx context.Context) error {
 	if stillSending != "sending" {
 		return nil
 	}
-	body := a.telegramText(p)
+	body, tracks, spans := a.telegramContent(p)
 	state, link, detail, retry := "cancelled", "", "Запись или канал изменились. Обновите предпросмотр перед отправкой.", 0
-	if possePublic(p) && job.Target == a.telegramTarget().UID && job.Revision == posseRevision(p, body, job.Target) {
-		state, link, detail, retry = a.sendTelegram(ctx, job.Body)
+	if job.Body == body && possePublic(p) && job.Target == a.telegramTarget().UID && job.Revision == posseRevision(p, body, job.Target) {
+		state, link, detail, retry = a.sendTelegram(ctx, tx, spans, tracks)
 	}
 	if state == "queued" && job.Attempts >= 5 {
 		state = "failed"
