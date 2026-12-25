@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
+	"image/jpeg"
 	"mime/multipart"
 	"net/textproto"
 	"strings"
@@ -66,7 +68,7 @@ func telegramFile(writer *multipart.Writer, name, ext, mime string, data []byte)
 	return err
 }
 
-func attachCover(ctx context.Context, tx Transaction, writer *multipart.Writer, id string) error {
+func attachCover(ctx context.Context, tx Transaction, writer *multipart.Writer, id string, grayscale bool) error {
 	var data []byte
 	var mime string
 	if err := tx.QueryRow(ctx, `SELECT content_type,body FROM uploads WHERE id=$1`, id).Scan(&mime, &data); err != nil {
@@ -76,16 +78,32 @@ func attachCover(ctx context.Context, tx Transaction, writer *multipart.Writer, 
 	if err != nil || mime != "image/"+format || len(data) > 10<<20 || cfg.Width+cfg.Height > 10000 || cfg.Width > 20*cfg.Height || cfg.Height > 20*cfg.Width {
 		return errors.New("invalid or oversized Telegram cover")
 	}
+	if grayscale {
+		if cfg.Width*cfg.Height > 16000000 {
+			return errors.New("cover too large to convert")
+		}
+		src, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		gray := image.NewGray(src.Bounds())
+		draw.Draw(gray, gray.Bounds(), src, src.Bounds().Min, draw.Src)
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, gray, &jpeg.Options{Quality: 92}); err != nil {
+			return err
+		}
+		data, format, mime = buf.Bytes(), "jpeg", "image/jpeg"
+	}
 	return telegramFile(writer, "cover", format, mime, data)
 }
 
 // A single rich message keeps the full note, player and original link together.
-func (a *Server) richMedia(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack, messageID int64) (*bytes.Buffer, string, error) {
+func (a *Server) richMedia(ctx context.Context, tx Transaction, cover string, grayscale bool, spans []telegramSpan, tracks []telegramTrack, messageID int64) (*bytes.Buffer, string, error) {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	blocks := []map[string]any{}
 	if cover != "" {
-		if err := attachCover(ctx, tx, writer, cover); err != nil {
+		if err := attachCover(ctx, tx, writer, cover, grayscale); err != nil {
 			return nil, "", err
 		}
 		blocks = append(blocks, map[string]any{"type": "photo", "photo": map[string]string{"type": "photo", "media": "attach://cover"}})

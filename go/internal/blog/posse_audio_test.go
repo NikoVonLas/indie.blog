@@ -88,11 +88,11 @@ func TestPOSSEAudioSources(t *testing.T) {
 	a := posseApp(t)
 	src := "/media/" + randomToken() + ".mp3"
 	p := Post{RawHTML: true, Body: `<details><audio src="` + src + `"></audio></details><audio src="https://elsewhere.test` + src + `"></audio>`}
-	if _, tracks, _ := a.telegramContent(p); len(tracks) != 0 {
+	if _, tracks, _ := a.telegramContent(p, false); len(tracks) != 0 {
 		t.Fatal("private or external source")
 	}
 	p.Body = `<audio src="` + src + `"></audio><audio src="` + a.Config.BaseURL + src + `"></audio>`
-	if _, tracks, _ := a.telegramContent(p); len(tracks) != 1 {
+	if _, tracks, _ := a.telegramContent(p, false); len(tracks) != 1 {
 		t.Fatal("deduplication")
 	}
 }
@@ -100,7 +100,7 @@ func TestPOSSEAudioSources(t *testing.T) {
 func TestPOSSELinkOffsets(t *testing.T) {
 	a := posseApp(t)
 	p := Post{Title: "Skip", Kind: "notes", Lang: "ru", Slug: "links", Body: "😀 [два слова](/about/)\n\n[сайт](https://example.org/)"}
-	_, _, spans := a.telegramContent(p)
+	_, _, spans := a.telegramContent(p, false)
 	var msg struct {
 		Text     string
 		Entities []struct {
