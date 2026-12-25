@@ -41,11 +41,68 @@ var Kinds = []string{"blog", "notes", "world", "gallery", "inside", "365", "repl
 var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}_-]{1,128}$`)
 var langPattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`)
 
+type CoverPlacement struct {
+	DateX  float64 `json:"date_x"`
+	DateY  float64 `json:"date_y"`
+	TitleX float64 `json:"title_x"`
+	TitleY float64 `json:"title_y"`
+}
+
+func (v CoverPlacement) valid() bool {
+	for _, n := range []float64{v.DateX, v.DateY, v.TitleX, v.TitleY} {
+		if !(n >= 0 && n <= 100) {
+			return false
+		}
+	}
+	return true
+}
+
 type CoverInfo struct {
-	Panorama bool   `json:"panorama"`
-	Alt      string `json:"alt"`
-	Credit   string `json:"credit"`
-	URL      string `json:"url"`
+	Format    string          `json:"format,omitempty"`
+	Placement *CoverPlacement `json:"placement,omitempty"`
+	CropRight float64         `json:"crop_right,omitempty"`
+	Panorama  bool            `json:"panorama"`
+	Alt       string          `json:"alt"`
+	Credit    string          `json:"credit"`
+	URL       string          `json:"url"`
+}
+
+func (c CoverInfo) Layout() string {
+	switch c.Format {
+	case "wide", "fit":
+		return c.Format
+	}
+	if c.Panorama {
+		return "original"
+	}
+	return "classic"
+}
+
+func (p *Post) setCover(c CoverInfo) bool {
+	if !safeURL(c.URL) || (c.Placement != nil && !c.Placement.valid()) || !(c.CropRight >= 0 && c.CropRight <= 50) {
+		return false
+	}
+	switch c.Format {
+	case "classic":
+		c.Format = ""
+	case "original":
+		c.Format = ""
+		c.Panorama = true
+	case "wide", "fit":
+		c.Panorama = true
+	default:
+		return false
+	}
+	var data map[string]json.RawMessage
+	if len(p.Data) > 0 && json.Unmarshal(p.Data, &data) != nil {
+		return false
+	}
+	if data == nil {
+		data = make(map[string]json.RawMessage)
+	}
+	data["cover"], _ = json.Marshal(c)
+	p.Data, _ = json.Marshal(data)
+	return true
 }
 
 func (p Post) CoverInfo() CoverInfo {
@@ -54,6 +111,12 @@ func (p Post) CoverInfo() CoverInfo {
 	}
 	if json.Unmarshal(p.Data, &data) != nil {
 		return CoverInfo{}
+	}
+	if data.Cover.Placement != nil && !data.Cover.Placement.valid() {
+		data.Cover.Placement = nil
+	}
+	if data.Cover.CropRight < 0 || data.Cover.CropRight > 50 {
+		data.Cover.CropRight = 0
 	}
 	if !safeURL(data.Cover.URL) {
 		data.Cover.URL = ""

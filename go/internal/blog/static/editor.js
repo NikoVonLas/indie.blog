@@ -50,6 +50,71 @@
     const update = () => { preview.hidden = !field.value; if (field.value) preview.src = field.value; else preview.removeAttribute('src'); };
     field.addEventListener('input', update); update();
   }
+  const demo = form.querySelector('#cover-demo');
+  if (demo) {
+    const field = name => form.elements.namedItem(name);
+    const placement = field('cover_placement');
+    const handles = [...demo.querySelectorAll('[data-move]')];
+    const render = points => {
+      placement.value = points ? JSON.stringify(points) : '';
+      demo.dataset.placed = points ? 'yes' : '';
+      for (const [key, value] of Object.entries(points || {})) {
+        demo.style.setProperty('--' + key.replace('_', '-'), value);
+      }
+    };
+    render(placement.value ? JSON.parse(placement.value) : null);
+    const refresh = () => {
+      demo.hidden = !field('image').value;
+      demo.dataset.layout = field('cover_format').value;
+      const classic = demo.dataset.layout === 'classic';
+      demo.classList.toggle('panorama', !classic);
+      field('cover_crop').parentElement.hidden = demo.dataset.layout !== 'original';
+      demo.style.setProperty('--crop', field('cover_crop').value || '0');
+      form.querySelector('#cover-tools').hidden = classic || demo.hidden;
+      demo.querySelector('.headline-info-title').textContent = field('title').value || field('title').labels[0].textContent;
+      demo.querySelector('.headline-image-link').textContent = field('cover_credit').value;
+      demo.querySelector('time').textContent = field('published_at').value.slice(0, 10).split('-').reverse().join('.');
+    };
+    const clamp = n => Math.round(Math.max(0, Math.min(100, n)) * 100) / 100;
+    function positions() {
+      if (placement.value) return JSON.parse(placement.value);
+      const box = demo.getBoundingClientRect();
+      const points = {};
+      for (const item of handles) {
+        const rect = item.getBoundingClientRect();
+        points[item.dataset.move + '_x'] = clamp(100 * (rect.left + rect.width / 2 - box.left) / box.width);
+        points[item.dataset.move + '_y'] = clamp(100 * (rect.top + rect.height / 2 - box.top) / box.height);
+      }
+      return points;
+    }
+    for (const item of handles) {
+      const x = item.dataset.move + '_x', y = item.dataset.move + '_y';
+      let drag;
+      item.addEventListener('pointerdown', e => {
+        if (!e.isPrimary || e.button !== 0 || !demo.classList.contains('panorama')) return;
+        item.setPointerCapture(e.pointerId);
+        drag = { start: positions(), left: e.clientX, top: e.clientY };
+      });
+      item.addEventListener('pointermove', e => {
+        if (!drag || !item.hasPointerCapture(e.pointerId)) return;
+        const {start, left, top} = drag;
+        render({...start, [x]: clamp(start[x] + (e.clientX - left) * 100 / demo.clientWidth),
+          [y]: clamp(start[y] + (e.clientY - top) * 100 / demo.clientHeight)});
+      });
+      item.addEventListener('lostpointercapture', () => { drag = null; });
+      item.addEventListener('keydown', e => {
+        if (!demo.classList.contains('panorama')) return;
+        const delta = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key];
+        if (!delta) return;
+        e.preventDefault();
+        const pos = positions(), step = e.shiftKey ? 0.1 : 1;
+        render({...pos, [x]: clamp(pos[x] + delta[0] * step), [y]: clamp(pos[y] + delta[1] * step)});
+      });
+    }
+    form.querySelector('#cover-reset').addEventListener('click', () => render(null));
+    form.addEventListener('input', refresh);
+    refresh();
+  }
   form.addEventListener('submit', (event) => {
     if (pending) { event.preventDefault(); notify(window.blogText('Дождитесь завершения загрузки или вставки ссылки.')); }
   });
