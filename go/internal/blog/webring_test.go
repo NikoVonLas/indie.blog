@@ -10,6 +10,12 @@ func TestHomeWebring(t *testing.T) {
 	const ring = "https://dionisiubrovka.github.io/russian-creators-webring/"
 	for lang, label := range map[string]string{"ru": "Предыдущий сайт", "en": "Previous site"} {
 		page := languageGet(b, "/", lang).Body.String()
+		_, footer, _ := strings.Cut(page, "<footer ")
+		footer, _, _ = strings.Cut(footer, "</footer>")
+		_, belowLinks, found := strings.Cut(footer, `class="footer-share"`)
+		if !found || !strings.Contains(belowLinks, `id="webring-heading"`) {
+			t.Errorf("%s: expected the web ring below the footer links", lang)
+		}
 		for _, suffix := range []string{"m1ndstr3am/previous/", "", "m1ndstr3am/next/"} {
 			if strings.Count(page, `href="`+ring+suffix+`"`) != 1 {
 				t.Errorf("%s: expected one ring link to %q", lang, suffix)
