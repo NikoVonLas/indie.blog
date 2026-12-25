@@ -90,6 +90,26 @@
       insert(`\n<pre><code class="language-${language}">${escaped}</code></pre>\n`);
     } else insert(`\n\n\`\`\`${language}\n${source}\n\`\`\`\n\n`);
   };
+  const footnote = form.querySelector('[data-insert="footnote"]');
+  const raw = form.querySelector('[name="raw_html"]');
+  const syncFootnote = () => { footnote.disabled = !!raw?.checked; };
+  syncFootnote();
+  raw?.addEventListener('change', syncFootnote);
+  footnote.addEventListener('click', () => {
+    const text = window.prompt(window.blogText('Текст сноски'))?.trim();
+    if (!text) return;
+    let n = 1;
+    while (body.value.includes('[^' + n + ']')) n++;
+    const ref = '[^' + n + ']';
+    const at = body.selectionEnd;
+    // The renderer parses each custom block as a separate Markdown document.
+    const tail = body.value.slice(at);
+    const boundary = tail.search(/^([\[{]{3}|\]{3}|\}{3})/m);
+    const end = boundary < 0 ? body.value.length : at + boundary;
+    body.setRangeText('\n\n' + ref + ': ' + text + '\n', end, end);
+    body.setSelectionRange(at, at);
+    insert(ref);
+  });
   form.querySelector('[data-insert="mermaid"]').addEventListener('click', () => insertCode('mermaid', window.blogText('flowchart LR\n  A[Идея] --> B[Заметка]\n  B --> C[Статья]')));
   form.querySelector('[data-insert="embed"]').addEventListener('click', () => insertCode('embed', window.blogText('<button id="hello">Нажми</button>\n<script>document.querySelector("#hello").onclick = function () { this.textContent = "Работает!"; };</script>')));
   form.querySelector('[data-link-preview]').addEventListener('click', async () => {
