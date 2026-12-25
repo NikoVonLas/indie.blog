@@ -643,20 +643,41 @@ func (a *Server) saveMicropubPOSSE(ctx context.Context, p *Post, requested []any
 		return a.Store.SavePost(ctx, p)
 	}
 	target := a.telegramTarget()
-	if a.posseReady() != "" || !possePublic(*p) {
-		return errors.New("Syndication requires a connected target and an already public post")
-	}
 	for _, v := range requested {
 		s, ok := v.(string)
 		if !ok || s != target.UID {
 			return errors.New("Unknown syndication target")
 		}
 	}
+	return a.saveAndQueueTelegram(ctx, p)
+}
+
+var errTelegramExists = errors.New("Telegram delivery already exists")
+
+// The editor can publish an existing draft. Serialize with trash and delivery
+// actions and reject stale forms instead of replacing a previous delivery.
+func (a *Server) saveAndQueueTelegram(ctx context.Context, p *Post) error {
+	target := a.telegramTarget()
 	tx, e := a.Store.DB.Begin(ctx)
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback(ctx)
+	if p.ID != "" {
+		if e = tx.QueryRow(ctx, `SELECT deleted FROM posts WHERE id=$1 FOR UPDATE`, p.ID).Scan(&p.Deleted); e != nil {
+			return e
+		}
+		var exists bool
+		if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM syndications WHERE post_id=$1 AND target=$2)`, p.ID, target.UID).Scan(&exists); e != nil {
+			return e
+		}
+		if exists {
+			return errTelegramExists
+		}
+	}
+	if a.posseReady() != "" || !possePublic(*p) {
+		return errors.New("Telegram delivery unavailable")
+	}
 	if e = savePost(ctx, tx, p); e != nil {
 		return e
 	}
