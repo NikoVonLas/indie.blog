@@ -1,7 +1,6 @@
 {{define "webring-arrow"}}<svg width="22" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h20m-7-7 7 7-7 7"/></svg>{{end}}
 {{define "webring"}}
-<section class="about-card webring" aria-labelledby="webring-heading">
-    <h2 id="webring-heading">{{t "Загляни к соседям"}} <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.3" ry="10"/><path d="M2 12h20"/></svg></h2>
+<div class="about-card webring" id="webring-heading">
     <div class="about-description">
         <p>{{t "Этот блог входит в кольцо независимых сайтов на русском. Если переходить с сайта на сайт, в итоге вернёшься сюда."}}</p>
     </div>
@@ -21,5 +20,5 @@
         <a href="https://dionisiubrovka.github.io/russian-creators-webring/" title="{{t "Все сайты кольца"}}"><img src="/static/rcwr-button.gif" width="88" height="31" alt="{{t "Все сайты кольца"}} — Russian Creators Web Ring"></a>
         <a href="https://dionisiubrovka.github.io/russian-creators-webring/m1ndstr3am/next/" aria-label="{{t "Следующий сайт"}}"><span>{{t "Следующий сайт"}}</span>{{template "webring-arrow"}}</a>
     </nav>
-</section>
+</div>
 {{end}}
