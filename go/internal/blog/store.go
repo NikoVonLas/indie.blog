@@ -88,7 +88,8 @@ func (s *Store) SavePost(ctx context.Context, p *Post) error {
 
 // SavePostEdit preserves the current trash state even when the editor submitted
 // a page opened before another request deleted or restored the publication.
-func (s *Store) SavePostEdit(ctx context.Context, p *Post) error {
+func (a *Server) SavePostEdit(ctx context.Context, p *Post) error {
+	s := a.Store
 	if p.ID == "" {
 		return s.SavePost(ctx, p)
 	}
@@ -97,10 +98,12 @@ func (s *Store) SavePostEdit(ctx context.Context, p *Post) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err = tx.QueryRow(ctx, `SELECT deleted FROM posts WHERE id=$1 FOR UPDATE`, p.ID).Scan(&p.Deleted); err != nil {
+	old, err := scanPost(tx.QueryRow(ctx, `SELECT `+postCols+` FROM posts WHERE id=$1 FOR UPDATE`, p.ID))
+	if err != nil {
 		return err
 	}
-	if err = savePost(ctx, tx, p); err != nil {
+	p.Deleted = old.Deleted
+	if err = a.saveEditedPost(ctx, tx, old, p); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

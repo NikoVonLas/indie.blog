@@ -80,7 +80,7 @@ func attachCover(ctx context.Context, tx Transaction, writer *multipart.Writer, 
 }
 
 // A single rich message keeps the full note, player and original link together.
-func (a *Server) richMedia(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack) (*bytes.Buffer, string, error) {
+func (a *Server) richMedia(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack, messageID int64) (*bytes.Buffer, string, error) {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	blocks := []map[string]any{}
@@ -133,6 +133,11 @@ func (a *Server) richMedia(ctx context.Context, tx Transaction, cover string, sp
 	}
 	if err = writer.WriteField("chat_id", a.Config.TelegramChannel); err != nil {
 		return nil, "", err
+	}
+	if messageID > 0 {
+		if err = writer.WriteField("message_id", fmt.Sprint(messageID)); err != nil {
+			return nil, "", err
+		}
 	}
 	if err = writer.WriteField("rich_message", string(rich)); err != nil {
 		return nil, "", err

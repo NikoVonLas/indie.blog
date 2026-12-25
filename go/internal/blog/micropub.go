@@ -496,6 +496,7 @@ func (a *Server) micropub(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, e)
 		return
 	}
+	old := p
 	switch action {
 	case "delete":
 		p.Deleted = true
@@ -555,7 +556,12 @@ func (a *Server) micropub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if e = savePost(r.Context(), tx, &p); e != nil {
+	if action == "update" {
+		e = a.saveEditedPost(r.Context(), tx, old, &p)
+	} else {
+		e = savePost(r.Context(), tx, &p)
+	}
+	if e != nil {
 		a.mpSaveError(w, e)
 		return
 	}

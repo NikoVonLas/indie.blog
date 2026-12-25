@@ -97,7 +97,7 @@ func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 			a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, Message: "Проверьте адрес, язык, ссылки и дату публикации (UTC)."})
 			return
 		}
-		if e = a.Store.SavePostEdit(r.Context(), &p); e != nil {
+		if e = a.SavePostEdit(r.Context(), &p); e != nil {
 			a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, Message: "Не удалось сохранить. Возможно, этот адрес и язык уже заняты."})
 			return
 		}
@@ -108,7 +108,15 @@ func (a *Server) edit(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, p.URL(), 303)
 		return
 	}
-	a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p})
+	var synced bool
+	if p.ID != "" && a.posseReady() == "" {
+		err := a.Store.DB.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM syndications WHERE post_id=$1 AND target=$2 AND url<>'')`, p.ID, a.telegramTarget().UID).Scan(&synced)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	a.render(w, r, page{Mode: "edit", Title: a.text(r, "Редактирование"), Post: p, POSSESynced: synced})
 }
 func (a *Server) export(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAdmin(w, r) {

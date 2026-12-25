@@ -8,7 +8,7 @@
 {{if .POSSECover}}<img class="posse-cover" src="/media/{{.POSSECover}}" alt="{{.Post.CoverInfo.Alt}}">{{end}}
 {{range .POSSETracks}}<figure><audio controls preload="none" src="/media/{{.ID}}.mp3"></audio>{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>{{end}}
 <pre class="posse-preview">{{range .POSSEPreview}}{{if .URL}}<a href="{{.URL}}" rel="noopener" target="_blank">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</pre>
-<p class="hint">{{t "Отправляется сохранённая версия записи. Длинный текст сокращается; форматирование, изображения и интерактивные блоки доступны по ссылке на оригинал. Правки и удаление в блоге не меняют уже отправленное сообщение."}}</p>
+<p class="hint">{{t "После первой отправки правки открытой записи обновляют то же сообщение. Если скрыть или удалить запись, копия останется в канале без изменений."}}</p>
 {{if .POSSEReason}}<p class="message">{{.POSSEReason}}</p>{{else if .POSSECanSend}}
 <form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="send"><input type="hidden" name="revision" value="{{.POSSERevision}}"><button>{{t "Опубликовать в канале"}}</button></form>
 {{end}}
@@ -16,7 +16,7 @@
 <article class="posse-job"><p><a href="{{.Target}}">{{.Target}}</a> — <strong>{{.StateLabel}}</strong></p>
 {{if .URL}}<p><a href="{{.URL}}">{{t "Открыть сообщение в Telegram ↗"}}</a></p>{{end}}
 {{if .Detail}}<p>{{.Detail}}</p>{{end}}
-{{if and .Retryable (eq .Target $.POSSETarget.UID) (not $.POSSEReason)}}<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="retry"><input type="hidden" name="revision" value="{{$.POSSERevision}}"><button class="secondary">{{t "Повторить отправку"}}</button></form>{{end}}
+{{if and .Retryable (eq .Target $.POSSETarget.UID) (not $.POSSEReason)}}<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="retry"><input type="hidden" name="revision" value="{{$.POSSERevision}}"><button class="secondary">{{if .URL}}{{t "Повторить обновление"}}{{else}}{{t "Повторить отправку"}}{{end}}</button></form>{{end}}
 {{if eq .State "queued"}}<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="cancel"><input type="hidden" name="job" value="{{.ID}}"><button class="secondary">{{t "Отменить отправку"}}</button></form>{{end}}
 {{if eq .State "uncertain"}}<p>{{t "Автоматическая повторная отправка остановлена, чтобы не создать дубль. Если сообщение появилось в канале, сохраните его ссылку."}}</p><form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="resolve"><input type="hidden" name="job" value="{{.ID}}"><label>{{t "Ссылка на сообщение"}}<input name="url" type="url" placeholder="{{.Target}}/123" required></label><button>{{t "Сохранить ссылку"}}</button></form>
 {{if and (eq .Target $.POSSETarget.UID) (not $.POSSEReason)}}<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="retry-checked"><input type="hidden" name="revision" value="{{$.POSSERevision}}"><label class="check"><input type="checkbox" name="checked" value="yes" required>{{t "Я проверил канал: сообщения нет"}}</label><button class="secondary">{{t "Отправить после проверки"}}</button></form>{{end}}{{end}}

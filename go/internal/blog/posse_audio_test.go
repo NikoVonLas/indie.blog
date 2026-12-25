@@ -31,8 +31,13 @@ func TestPOSSEAudio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	editing := false
 	a.posseHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if !strings.HasSuffix(r.URL.Path, "/sendRichMessage") || r.FormValue("chat_id") != "@testchannel" {
+		method, id := "/sendRichMessage", ""
+		if editing {
+			method, id = "/editMessageText", "42"
+		}
+		if !strings.HasSuffix(r.URL.Path, method) || r.FormValue("message_id") != id || r.FormValue("chat_id") != "@testchannel" {
 			t.Fatal("wrong request")
 		}
 		file, h, err := r.FormFile("track0")
@@ -60,6 +65,18 @@ func TestPOSSEAudio(t *testing.T) {
 	runPOSSE(t, a)
 	if j := jobPOSSE(t, a, p); j.State != "sent" {
 		t.Fatal(j.State, j.Detail)
+	}
+	editing = true
+	p.Body += "\n\nAudio edit."
+	if err = a.SavePostEdit(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	if j := jobPOSSE(t, a, p); j.State != "queued" {
+		t.Fatal(j.State)
+	}
+	runPOSSE(t, a)
+	if j := jobPOSSE(t, a, p); j.State != "sent" || j.URL != "https://t.me/testchannel/42" {
+		t.Fatal(j.State, j.URL)
 	}
 	page := newBrowser(a).request("GET", p.URL(), nil).Body.String()
 	if strings.Contains(page, "Также опубликовано") || !strings.Contains(page, "В Telegram ↗") || strings.Count(page, `class="u-syndication"`) != 1 {
@@ -91,7 +108,7 @@ func TestPOSSELinkOffsets(t *testing.T) {
 			Offset, Length int
 		}
 	}
-	if err := json.Unmarshal(telegramPayload(a.Config.TelegramChannel, spans), &msg); err != nil {
+	if err := json.Unmarshal(telegramPayload(a.Config.TelegramChannel, spans, 0), &msg); err != nil {
 		t.Fatal(err)
 	}
 	if msg.Text != "😀 два слова\n\nсайт\n\nОригинал" || len(msg.Entities) != 3 || msg.Entities[0].Offset != 3 || msg.Entities[0].Length != 9 || msg.Entities[0].URL != a.Config.BaseURL+"/about/" || msg.Entities[1].URL != "https://example.org/" || msg.Entities[2].URL != a.Config.BaseURL+p.URL() {

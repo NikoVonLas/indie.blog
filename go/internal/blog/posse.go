@@ -31,6 +31,18 @@ type Syndication struct {
 }
 
 func (s Syndication) StateLabel() string {
+	if s.URL != "" {
+		switch s.State {
+		case "queued":
+			return "Обновление в очереди"
+		case "sending":
+			return "Обновляется"
+		case "failed":
+			return "Не удалось обновить"
+		case "cancelled":
+			return "Обновление отменено"
+		}
+	}
 	return map[string]string{"queued": "В очереди", "sending": "Отправляется", "sent": "Опубликовано", "failed": "Не отправлено", "uncertain": "Нужно проверить канал", "cancelled": "Отменено"}[s.State]
 }
 func (s Syndication) Retryable() bool { return s.State == "failed" || s.State == "cancelled" }
@@ -235,7 +247,7 @@ func (a *Server) telegramContent(p Post) (string, []telegramTrack, []telegramSpa
 	spans = append(spans, telegramSpan{Text: label, URL: permalink})
 	return strings.TrimSpace(plain + suffix), tracks, spans
 }
-func telegramPayload(channel string, spans []telegramSpan) []byte {
+func telegramPayload(channel string, spans []telegramSpan, messageID int64) []byte {
 	var out strings.Builder
 	var entities []map[string]any
 	offset := 0
@@ -247,7 +259,11 @@ func telegramPayload(channel string, spans []telegramSpan) []byte {
 		out.WriteString(span.Text)
 		offset += size
 	}
-	payload, _ := json.Marshal(map[string]any{"chat_id": channel, "text": out.String(), "entities": entities, "link_preview_options": map[string]any{"url": spans[len(spans)-1].URL, "prefer_large_media": true}})
+	params := map[string]any{"chat_id": channel, "text": out.String(), "entities": entities, "link_preview_options": map[string]any{"url": spans[len(spans)-1].URL, "prefer_large_media": true}}
+	if messageID > 0 {
+		params["message_id"] = messageID
+	}
+	payload, _ := json.Marshal(params)
 	return payload
 }
 func posseRevision(p Post, body, target string) string {
@@ -281,6 +297,47 @@ func enqueueSyndication(ctx context.Context, db executor, p Post, target, body s
 	_, e := db.Exec(ctx, `INSERT INTO syndications(id,post_id,target,body,revision) VALUES($1,$2,$3,$4,$5) ON CONFLICT(post_id,target) DO NOTHING`, randomToken(), p.ID, target, body, posseRevision(p, body, target))
 	return e
 }
+
+// Save and coalesce edits under the same post lock used by the delivery worker.
+// Only a previous delivery with a confirmed message URL can become an edit.
+func (a *Server) saveEditedPost(ctx context.Context, tx Transaction, old Post, p *Post) error {
+	if err := savePost(ctx, tx, p); err != nil {
+		return err
+	}
+	target := a.telegramTarget().UID
+	if target == "" {
+		return nil
+	}
+	job, err := scanSyndication(tx.QueryRow(ctx, `SELECT `+syndicationCols+` FROM syndications WHERE post_id=$1 AND target=$2 AND url<>'' FOR UPDATE`, p.ID, target))
+	if errors.Is(err, ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !telegramMessageURL(job.URL, target) {
+		return nil
+	}
+	if !possePublic(*p) {
+		_, err = tx.Exec(ctx, `UPDATE syndications SET state='cancelled',detail='',updated_at=now() WHERE id=$1 AND state IN ('queued','sending')`, job.ID)
+		return err
+	}
+	// Read the stored timestamp at database precision before computing the revision.
+	stored, err := scanPost(tx.QueryRow(ctx, `SELECT `+postCols+` FROM posts WHERE id=$1`, p.ID))
+	if err != nil {
+		return err
+	}
+	body, tracks, spans := a.telegramContent(stored)
+	if job.State == "sent" && possePublic(old) && a.telegramCover(old) == a.telegramCover(stored) {
+		_, priorTracks, priorSpans := a.telegramContent(old)
+		if slices.Equal(tracks, priorTracks) && slices.Equal(spans, priorSpans) {
+			return nil
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE syndications SET state='queued',body=$1,revision=$2,detail='',attempts=0,available_at=CASE WHEN state='queued' AND available_at>now() THEN available_at ELSE now() END,updated_at=now() WHERE id=$3`, body, posseRevision(stored, body, target), job.ID)
+	return err
+}
+
 func (a *Server) possePage(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAdmin(w, r) {
 		return
@@ -330,7 +387,7 @@ func (a *Server) possePage(w http.ResponseWriter, r *http.Request) {
 				e = enqueueSyndication(r.Context(), tx, p, target.UID, body)
 			}
 		case "resolve":
-			s, err := scanSyndication(tx.QueryRow(r.Context(), `SELECT `+syndicationCols+` FROM syndications WHERE id=$1 AND post_id=$2 AND state='uncertain' FOR UPDATE`, r.PostForm.Get("job"), p.ID))
+			s, err := scanSyndication(tx.QueryRow(r.Context(), `SELECT `+syndicationCols+` FROM syndications WHERE id=$1 AND post_id=$2 AND state='uncertain' AND url='' FOR UPDATE`, r.PostForm.Get("job"), p.ID))
 			if err != nil {
 				http.Error(w, a.text(r, "Отправка уже обработана."), 409)
 				return
@@ -388,7 +445,7 @@ func telegramMessageURL(raw, target string) bool {
 		return false
 	}
 	id, e := strconv.ParseInt(strings.TrimPrefix(raw, target+"/"), 10, 64)
-	return e == nil && id > 0
+	return e == nil && id > 0 && raw == target+"/"+strconv.FormatInt(id, 10)
 }
 func (p Post) posseLinks() []string {
 	var d struct {
@@ -407,18 +464,29 @@ func saveSyndicationLink(ctx context.Context, db executor, p Post, link string) 
 	return e
 }
 
-// Telegram has no idempotency key. Ambiguous results must never be retried automatically.
-func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack) (state, link, detail string, retry int) {
-	payload := telegramPayload(a.Config.TelegramChannel, spans)
+// New sends have no idempotency key. Only edits can safely retry an ambiguous result.
+func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack, existing string) (state, link, detail string, retry int) {
+	var messageID int64
+	if existing != "" {
+		target := a.telegramTarget().UID
+		if !telegramMessageURL(existing, target) {
+			return "failed", "", "Некорректная ссылка на сообщение.", 0
+		}
+		messageID, _ = strconv.ParseInt(strings.TrimPrefix(existing, target+"/"), 10, 64)
+	}
+	payload := telegramPayload(a.Config.TelegramChannel, spans, messageID)
 	method, contentType := "sendMessage", "application/json"
 	var data io.Reader = bytes.NewReader(payload)
 	if len(tracks) > 0 || cover != "" {
 		method = "sendRichMessage"
 		var err error
-		data, contentType, err = a.richMedia(ctx, tx, cover, spans, tracks)
+		data, contentType, err = a.richMedia(ctx, tx, cover, spans, tracks, messageID)
 		if err != nil {
 			return "failed", "", "Проверьте обложку и MP3. Общий размер аудио — до 30 МБ.", 0
 		}
+	}
+	if messageID > 0 {
+		method = "editMessageText"
 	}
 	req, e := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.Config.TelegramBotToken+"/"+method, data)
 	if e != nil {
@@ -432,9 +500,10 @@ func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string,
 	defer res.Body.Close()
 	raw, e := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
 	var reply struct {
-		OK         bool `json:"ok"`
-		ErrorCode  int  `json:"error_code"`
-		Parameters struct {
+		OK          bool   `json:"ok"`
+		ErrorCode   int    `json:"error_code"`
+		Description string `json:"description"`
+		Parameters  struct {
 			RetryAfter int `json:"retry_after"`
 		} `json:"parameters"`
 		Result struct {
@@ -456,7 +525,10 @@ func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string,
 	if e != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &reply) != nil {
 		return "uncertain", "", "Не удалось прочитать подтверждение Telegram. Проверьте канал.", 0
 	}
-	if reply.OK && reply.Result.ID > 0 && reply.Result.Chat.Type == "channel" && strings.EqualFold(reply.Result.Chat.Username, strings.TrimPrefix(a.Config.TelegramChannel, "@")) {
+	if messageID > 0 && !reply.OK && reply.ErrorCode == 400 && strings.HasPrefix(strings.ToLower(reply.Description), "bad request: message is not modified") {
+		return "sent", existing, "", 0
+	}
+	if reply.OK && (messageID == 0 || reply.Result.ID == messageID) && reply.Result.ID > 0 && reply.Result.Chat.Type == "channel" && strings.EqualFold(reply.Result.Chat.Username, strings.TrimPrefix(a.Config.TelegramChannel, "@")) {
 		if len(tracks) > 0 || cover != "" {
 			count := 0
 			blocks := reply.Result.Rich.Blocks
@@ -502,8 +574,8 @@ func (a *Server) RunPOSSEWorker(ctx context.Context) {
 func (a *Server) processSyndication(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	// Recovery after a crash is deliberately not a resend.
-	_, e := a.Store.DB.Exec(ctx, `UPDATE syndications SET state='uncertain',detail='Отправка прервалась. Проверьте канал.',updated_at=now() WHERE state='sending' AND updated_at<now()-interval '2 minutes'`)
+	// An interrupted first send needs review. A known message ID permits an in-place retry.
+	_, e := a.Store.DB.Exec(ctx, `UPDATE syndications SET state=CASE WHEN url='' THEN 'uncertain' WHEN attempts>=5 THEN 'failed' ELSE 'queued' END,detail='Отправка прервалась. Проверьте канал.',updated_at=now() WHERE state='sending' AND updated_at<now()-interval '2 minutes'`)
 	if e != nil {
 		return e
 	}
@@ -527,23 +599,33 @@ func (a *Server) processSyndication(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	var stillSending string
-	if e = tx.QueryRow(ctx, `SELECT state FROM syndications WHERE id=$1 FOR UPDATE`, job.ID).Scan(&stillSending); e != nil {
+	// A save may have replaced the job between the claim and the post lock.
+	var stillSending, revision string
+	if e = tx.QueryRow(ctx, `SELECT state,revision FROM syndications WHERE id=$1 FOR UPDATE`, job.ID).Scan(&stillSending, &revision); e != nil {
 		return e
 	}
-	if stillSending != "sending" {
+	if stillSending != "sending" || revision != job.Revision {
 		return nil
 	}
 	body, tracks, spans := a.telegramContent(p)
 	state, link, detail, retry := "cancelled", "", "Запись или канал изменились. Обновите предпросмотр перед отправкой.", 0
 	if job.Body == body && possePublic(p) && job.Target == a.telegramTarget().UID && job.Revision == posseRevision(p, body, job.Target) {
-		state, link, detail, retry = a.sendTelegram(ctx, tx, a.telegramCover(p), spans, tracks)
+		state, link, detail, retry = a.sendTelegram(ctx, tx, a.telegramCover(p), spans, tracks, job.URL)
+	}
+	if job.URL != "" {
+		// Even a failed edit must never turn into a fresh send on retry.
+		link = job.URL
+		if state == "uncertain" {
+			state = "queued"
+			retry = 5 * job.Attempts
+			detail = "Telegram не подтвердил обновление. Повторяем правку того же сообщения."
+		}
 	}
 	if state == "queued" && job.Attempts >= 5 {
 		state = "failed"
-		detail = "Telegram продолжает ограничивать отправку. Повторите позже."
+		detail = "Telegram не подтвердил отправку. Повторите позже."
 	}
-	if state == "sent" {
+	if state == "sent" && job.URL == "" {
 		if e = saveSyndicationLink(ctx, tx, p, link); e != nil {
 			return e
 		}
