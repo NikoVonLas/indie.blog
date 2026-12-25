@@ -1,4 +1,9 @@
-{{define "webring-arrow"}}<svg width="22" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h20m-7-7 7 7-7 7"/></svg>{{end}}
+{{define "webring-arrow"}}
+<svg class="webring-arrow" width="24" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M10 2 L2 10 L10 18"/>
+    <line x1="2" y1="10" x2="100%" y2="10"/>
+</svg>
+{{end}}
 {{define "webring"}}
 <div class="about-card webring" id="webring-heading">
     <div class="about-description">
