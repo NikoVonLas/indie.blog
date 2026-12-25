@@ -221,6 +221,7 @@ func TestHTTPIntegration(t *testing.T) {
 		form := url.Values{"slug": {"created"}, "kind": {"blog"}, "lang": {"en"}, "title": {"Created via editor"}, "body": {"Hello **world**"}, "published_at": {"2026-01-01T10:00"}, "visible": {"on"}, "on_home": {"on"}, "commentable": {"on"}}
 		form.Set("image", "/cover.jpg")
 		form.Set("cover_format", "original")
+		form.Set("cover_grayscale", "on")
 		form.Set("cover_placement", `{"date_x":50,"date_y":12,"title_x":50,"title_y":90}`)
 		form.Set("cover_credit", "Test photographer")
 		if w = owner.request("POST", "/godmode/posts/new/", form); w.Code != 303 {
@@ -229,7 +230,7 @@ func TestHTTPIntegration(t *testing.T) {
 		if w = anonymous.request("GET", "/blog/created/?lang=en", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "<strong>world</strong>") {
 			t.Fatal("published post not rendered")
 		}
-		for _, want := range []string{`data-layout="original"`, `--title-y:90;`, "Test photographer"} {
+		for _, want := range []string{`data-layout="original"`, `--title-y:90;`, "data-grayscale", "Test photographer"} {
 			if !strings.Contains(w.Body.String(), want) {
 				t.Fatalf("saved cover missing %s", want)
 			}

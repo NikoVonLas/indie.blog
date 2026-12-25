@@ -428,6 +428,7 @@ summary { cursor: pointer; color: var(--link-color); }
 
 .posse-cover { display: block; max-width: 100%; max-height: 360px; margin: 0 auto 1em; }
 
+[data-grayscale] :is(.hero, .cover) { filter: grayscale(1); }
 .cover-settings { padding: 1rem; border: 1px solid #fff3; min-width: 0; }
 #cover-demo { text-align: center; margin: 1rem auto; }
 .panorama:is([data-layout="wide"], [data-layout="fit"]) :is(.headline-image .hero, .cover) {

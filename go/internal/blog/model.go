@@ -60,6 +60,7 @@ func (v CoverPlacement) valid() bool {
 type CoverInfo struct {
 	Format    string          `json:"format,omitempty"`
 	Placement *CoverPlacement `json:"placement,omitempty"`
+	Grayscale bool            `json:"grayscale,omitempty"`
 	CropRight float64         `json:"crop_right,omitempty"`
 	Panorama  bool            `json:"panorama"`
 	Alt       string          `json:"alt"`
