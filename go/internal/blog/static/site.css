@@ -400,3 +400,30 @@ summary { cursor: pointer; color: var(--link-color); }
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+
+.webring { margin-top: 40px; }
+.webring-filter { position: absolute; }
+.webring .about-links { align-items: center; flex-wrap: nowrap; gap: 26px; }
+.webring a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-width: 44px;
+    min-height: 44px;
+    text-decoration: none;
+    color: var(--link-color);
+}
+.webring a:hover { color: var(--link-hover-color); }
+.webring a:hover span { text-decoration: underline; }
+.webring img { image-rendering: pixelated; filter: url(#ring-blue); }
+.webring a:first-child svg { transform: rotateZ(180deg); }
+@media (max-width: 680px) {
+    .webring { margin-top: 25px; }
+    .webring .about-links { gap: clamp(10px, 6vw, 26px); justify-content: center; }
+    .webring a span { display: none; }
+    .webring a svg { width: 28px; height: 24px; }
+}
+@media (max-width: 355px) {
+    .webring h2 { font-size: clamp(20px, 6.65vw, 24px); }
+}
