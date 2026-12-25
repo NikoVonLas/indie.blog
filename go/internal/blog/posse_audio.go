@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"mime/multipart"
 	"net/textproto"
 	"strings"
@@ -47,11 +48,48 @@ func posseHidden(n *html.Node) bool {
 	return false
 }
 
+func (a *Server) telegramCover(p Post) string {
+	src := strings.TrimPrefix(p.Image, a.Config.BaseURL)
+	id := strings.TrimPrefix(src, "/media/")
+	if !strings.HasPrefix(src, "/media/") || !mediaID.MatchString(id) {
+		return ""
+	}
+	return id
+}
+
+func telegramFile(writer *multipart.Writer, name, ext, mime string, data []byte) error {
+	part, err := writer.CreatePart(textproto.MIMEHeader{"Content-Disposition": {fmt.Sprintf(`form-data; name="%s"; filename="%s.%s"`, name, name, ext)}, "Content-Type": {mime}})
+	if err != nil {
+		return err
+	}
+	_, err = part.Write(data)
+	return err
+}
+
+func attachCover(ctx context.Context, tx Transaction, writer *multipart.Writer, id string) error {
+	var data []byte
+	var mime string
+	if err := tx.QueryRow(ctx, `SELECT content_type,body FROM uploads WHERE id=$1`, id).Scan(&mime, &data); err != nil {
+		return err
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || mime != "image/"+format || len(data) > 10<<20 || cfg.Width+cfg.Height > 10000 || cfg.Width > 20*cfg.Height || cfg.Height > 20*cfg.Width {
+		return errors.New("invalid or oversized Telegram cover")
+	}
+	return telegramFile(writer, "cover", format, mime, data)
+}
+
 // A single rich message keeps the full note, player and original link together.
-func (a *Server) richAudio(ctx context.Context, tx Transaction, spans []telegramSpan, tracks []telegramTrack) (*bytes.Buffer, string, error) {
+func (a *Server) richMedia(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack) (*bytes.Buffer, string, error) {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	blocks := []map[string]any{}
+	if cover != "" {
+		if err := attachCover(ctx, tx, writer, cover); err != nil {
+			return nil, "", err
+		}
+		blocks = append(blocks, map[string]any{"type": "photo", "photo": map[string]string{"type": "photo", "media": "attach://cover"}})
+	}
 	var size int
 	for i, tr := range tracks {
 		var data []byte
@@ -64,11 +102,7 @@ func (a *Server) richAudio(ctx context.Context, tx Transaction, spans []telegram
 			return nil, "", errors.New("audio too large")
 		}
 		name := fmt.Sprintf("track%d", i)
-		part, err := writer.CreatePart(textproto.MIMEHeader{"Content-Disposition": {fmt.Sprintf(`form-data; name="%s"; filename="%s.mp3"`, name, name)}, "Content-Type": {"audio/mpeg"}})
-		if err != nil {
-			return nil, "", err
-		}
-		if _, err = part.Write(data); err != nil {
+		if err = telegramFile(writer, name, "mp3", "audio/mpeg", data); err != nil {
 			return nil, "", err
 		}
 		media := map[string]string{"type": "audio", "media": "attach://" + name}

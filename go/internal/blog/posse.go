@@ -251,7 +251,7 @@ func telegramPayload(channel string, spans []telegramSpan) []byte {
 	return payload
 }
 func posseRevision(p Post, body, target string) string {
-	return hash(p.Body + "\n" + p.Kind + "\n" + p.UpdatedAt.Format(time.RFC3339Nano) + "\n" + body + "\n" + target)
+	return hash(p.Image + "\n" + p.Body + "\n" + p.Kind + "\n" + p.UpdatedAt.Format(time.RFC3339Nano) + "\n" + body + "\n" + target)
 }
 
 const syndicationCols = `id,post_id,target,state,body,url,detail,revision,attempts`
@@ -381,7 +381,7 @@ func (a *Server) possePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	body, tracks, spans := a.telegramContent(p)
-	a.render(w, r, page{Mode: "posse", Title: a.text(r, "Отправить в Telegram"), Post: p, Syndications: jobs, POSSETarget: target, POSSEPreview: spans, POSSETracks: tracks, POSSERevision: posseRevision(p, body, target.UID), POSSEReason: reason, POSSECanSend: canSend})
+	a.render(w, r, page{Mode: "posse", Title: a.text(r, "Отправить в Telegram"), Post: p, Syndications: jobs, POSSETarget: target, POSSEPreview: spans, POSSETracks: tracks, POSSECover: a.telegramCover(p), POSSERevision: posseRevision(p, body, target.UID), POSSEReason: reason, POSSECanSend: canSend})
 }
 func telegramMessageURL(raw, target string) bool {
 	if !strings.HasPrefix(raw, target+"/") {
@@ -408,16 +408,16 @@ func saveSyndicationLink(ctx context.Context, db executor, p Post, link string) 
 }
 
 // Telegram has no idempotency key. Ambiguous results must never be retried automatically.
-func (a *Server) sendTelegram(ctx context.Context, tx Transaction, spans []telegramSpan, tracks []telegramTrack) (state, link, detail string, retry int) {
+func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack) (state, link, detail string, retry int) {
 	payload := telegramPayload(a.Config.TelegramChannel, spans)
 	method, contentType := "sendMessage", "application/json"
 	var data io.Reader = bytes.NewReader(payload)
-	if len(tracks) > 0 {
+	if len(tracks) > 0 || cover != "" {
 		method = "sendRichMessage"
 		var err error
-		data, contentType, err = a.richAudio(ctx, tx, spans, tracks)
+		data, contentType, err = a.richMedia(ctx, tx, cover, spans, tracks)
 		if err != nil {
-			return "failed", "", "Проверьте MP3 и общий размер вложений (до 30 МБ).", 0
+			return "failed", "", "Проверьте обложку и MP3. Общий размер аудио — до 30 МБ.", 0
 		}
 	}
 	req, e := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.Config.TelegramBotToken+"/"+method, data)
@@ -442,6 +442,9 @@ func (a *Server) sendTelegram(ctx context.Context, tx Transaction, spans []teleg
 			Rich struct {
 				Blocks []struct {
 					Type  string `json:"type"`
+					Photo []struct {
+						FileID string `json:"file_id"`
+					} `json:"photo"`
 					Audio struct {
 						FileID string `json:"file_id"`
 					} `json:"audio"`
@@ -454,9 +457,13 @@ func (a *Server) sendTelegram(ctx context.Context, tx Transaction, spans []teleg
 		return "uncertain", "", "Не удалось прочитать подтверждение Telegram. Проверьте канал.", 0
 	}
 	if reply.OK && reply.Result.ID > 0 && reply.Result.Chat.Type == "channel" && strings.EqualFold(reply.Result.Chat.Username, strings.TrimPrefix(a.Config.TelegramChannel, "@")) {
-		if len(tracks) > 0 {
+		if len(tracks) > 0 || cover != "" {
 			count := 0
-			for _, block := range reply.Result.Rich.Blocks {
+			blocks := reply.Result.Rich.Blocks
+			if cover != "" && (len(blocks) == 0 || blocks[0].Type != "photo" || len(blocks[0].Photo) == 0 || blocks[0].Photo[0].FileID == "") {
+				return "uncertain", "", "Проверьте обложку в опубликованном сообщении.", 0
+			}
+			for _, block := range blocks {
 				if block.Type == "audio" && block.Audio.FileID != "" {
 					count++
 				}
@@ -530,7 +537,7 @@ func (a *Server) processSyndication(ctx context.Context) error {
 	body, tracks, spans := a.telegramContent(p)
 	state, link, detail, retry := "cancelled", "", "Запись или канал изменились. Обновите предпросмотр перед отправкой.", 0
 	if job.Body == body && possePublic(p) && job.Target == a.telegramTarget().UID && job.Revision == posseRevision(p, body, job.Target) {
-		state, link, detail, retry = a.sendTelegram(ctx, tx, spans, tracks)
+		state, link, detail, retry = a.sendTelegram(ctx, tx, a.telegramCover(p), spans, tracks)
 	}
 	if state == "queued" && job.Attempts >= 5 {
 		state = "failed"
