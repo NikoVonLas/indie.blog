@@ -13,8 +13,12 @@ func TestHomeWebring(t *testing.T) {
 		_, footer, _ := strings.Cut(page, "<footer ")
 		footer, _, _ = strings.Cut(footer, "</footer>")
 		_, belowLinks, found := strings.Cut(footer, `class="footer-share"`)
-		if !found || !strings.Contains(belowLinks, `id="webring-heading"`) {
+		_, card, hasCard := strings.Cut(belowLinks, `id="webring-heading"`)
+		if !found || !hasCard {
 			t.Errorf("%s: expected the web ring below the footer links", lang)
+		}
+		if strings.Contains(card, "<h2") || !strings.Contains(card, `aria-label="Russian Creators Web Ring"`) {
+			t.Errorf("%s: expected named ring navigation without a heading", lang)
 		}
 		for _, suffix := range []string{"m1ndstr3am/previous/", "", "m1ndstr3am/next/"} {
 			if strings.Count(page, `href="`+ring+suffix+`"`) != 1 {
