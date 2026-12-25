@@ -53,6 +53,7 @@ type commentView struct {
 type page struct {
 	POSSECover                                                 string
 	POSSETracks                                                []telegramTrack
+	POSSESynced                                                bool
 	POSSECanSend                                               bool
 	Syndications                                               []Syndication
 	POSSETarget                                                SyndicationTarget

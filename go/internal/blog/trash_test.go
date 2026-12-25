@@ -93,7 +93,7 @@ func TestPostTrashEditorFlow(t *testing.T) {
 			}
 			// Simulate saving an editor snapshot loaded before deletion.
 			before.Body = "Updated while in trash"
-			if err := a.Store.SavePostEdit(ctx, &before); err != nil || !before.Deleted {
+			if err := a.SavePostEdit(ctx, &before); err != nil || !before.Deleted {
 				t.Fatal("stale edit resurrected post", err)
 			}
 			before.Body = "Updated from the browser editor while in trash"
