@@ -87,7 +87,10 @@ func (a *Server) syndicationTargets() []SyndicationTarget {
 }
 func possePublic(p Post) bool { return p.Public(time.Now()) && !p.MembersOnly && p.ExternalURL == "" }
 
-type telegramSpan struct{ Text, URL string }
+type telegramSpan struct {
+	Text, URL   string
+	translation bool
+}
 type telegramLink struct {
 	start, end int
 	url        string
@@ -200,11 +203,28 @@ func truncateTelegram(s string, limit int) string {
 	}
 	return strings.TrimSpace(out.String()) + "…"
 }
-func (a *Server) telegramText(p Post) string {
-	body, _, _ := a.telegramContent(p)
-	return body
+
+type telegramMessage struct {
+	body   string
+	tracks []telegramTrack
+	spans  []telegramSpan
 }
-func (a *Server) telegramContent(p Post) (string, []telegramTrack, []telegramSpan) {
+
+func (a *Server) telegramMessageFor(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) Row
+}, p Post) (telegramMessage, error) {
+	var english bool
+	if p.Lang == "ru" {
+		err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE slug=$1 AND kind=$2 AND lang='en' AND visible AND NOT deleted AND NOT members_only AND external_url='' AND published_at<=now())`, p.Slug, p.Kind).Scan(&english)
+		if err != nil {
+			return telegramMessage{}, err
+		}
+	}
+	body, tracks, spans := a.telegramContent(p, english)
+	return telegramMessage{body, tracks, spans}, nil
+}
+
+func (a *Server) telegramContent(p Post, english bool) (string, []telegramTrack, []telegramSpan) {
 	permalink := a.Config.BaseURL + p.URL()
 	body, tracks, links := posseContent(string(a.md.Render(p.Body, p.RawHTML)), a.Config.BaseURL, permalink)
 	if p.Kind == "blog" {
@@ -223,6 +243,13 @@ func (a *Server) telegramContent(p Post) (string, []telegramTrack, []telegramSpa
 		prefix = strings.TrimSpace(p.Title) + "\n\n"
 	}
 	suffix := "\n\n" + permalink
+	var translation string
+	if english {
+		en := p
+		en.Lang = "en"
+		translation = a.Config.BaseURL + en.URL()
+		suffix += " · " + translation
+	}
 	plain := strings.TrimSpace(truncateTelegram(prefix+body, 4096-utf16Length(suffix)))
 	var spans []telegramSpan
 	last := 0
@@ -245,6 +272,9 @@ func (a *Server) telegramContent(p Post) (string, []telegramTrack, []telegramSpa
 		label = "Original"
 	}
 	spans = append(spans, telegramSpan{Text: label, URL: permalink})
+	if english {
+		spans = append(spans, telegramSpan{Text: " · "}, telegramSpan{Text: "English", URL: translation, translation: true})
+	}
 	return strings.TrimSpace(plain + suffix), tracks, spans
 }
 func telegramPayload(channel string, spans []telegramSpan, messageID int64) []byte {
@@ -259,7 +289,11 @@ func telegramPayload(channel string, spans []telegramSpan, messageID int64) []by
 		out.WriteString(span.Text)
 		offset += size
 	}
-	params := map[string]any{"chat_id": channel, "text": out.String(), "entities": entities, "link_preview_options": map[string]any{"url": spans[len(spans)-1].URL, "prefer_large_media": true}}
+	original := len(spans) - 1
+	if original >= 2 && spans[original].translation {
+		original -= 2
+	}
+	params := map[string]any{"chat_id": channel, "text": out.String(), "entities": entities, "link_preview_options": map[string]any{"url": spans[original].URL, "prefer_large_media": true}}
 	if messageID > 0 {
 		params["message_id"] = messageID
 	}
@@ -327,10 +361,14 @@ func (a *Server) saveEditedPost(ctx context.Context, tx Transaction, old Post, p
 	if err != nil {
 		return err
 	}
-	body, tracks, spans := a.telegramContent(stored)
-	if job.State == "sent" && possePublic(old) && a.telegramCover(old) == a.telegramCover(stored) {
-		_, priorTracks, priorSpans := a.telegramContent(old)
-		if slices.Equal(tracks, priorTracks) && slices.Equal(spans, priorSpans) {
+	msg, err := a.telegramMessageFor(ctx, tx, stored)
+	if err != nil {
+		return err
+	}
+	body, tracks, spans := msg.body, msg.tracks, msg.spans
+	if job.State == "sent" && possePublic(old) && a.telegramCover(old) == a.telegramCover(stored) && old.CoverInfo().Grayscale == stored.CoverInfo().Grayscale {
+		_, priorTracks, priorSpans := a.telegramContent(old, spans[len(spans)-1].translation)
+		if job.Body == body && slices.Equal(tracks, priorTracks) && slices.Equal(spans, priorSpans) {
 			return nil
 		}
 	}
@@ -370,7 +408,12 @@ func (a *Server) possePage(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, a.text(r, "Можно отправить только опубликованную открытую запись."), 409)
 				return
 			}
-			body := a.telegramText(p)
+			msg, err := a.telegramMessageFor(r.Context(), tx, p)
+			if err != nil {
+				a.fail(w, err)
+				return
+			}
+			body := msg.body
 			if r.PostForm.Get("revision") != posseRevision(p, body, target.UID) {
 				http.Error(w, a.text(r, "Запись или канал изменились. Обновите предпросмотр."), 409)
 				return
@@ -437,7 +480,12 @@ func (a *Server) possePage(w http.ResponseWriter, r *http.Request) {
 			canSend = false
 		}
 	}
-	body, tracks, spans := a.telegramContent(p)
+	msg, err := a.telegramMessageFor(r.Context(), a.Store.DB, p)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	body, tracks, spans := msg.body, msg.tracks, msg.spans
 	a.render(w, r, page{Mode: "posse", Title: a.text(r, "Отправить в Telegram"), Post: p, Syndications: jobs, POSSETarget: target, POSSEPreview: spans, POSSETracks: tracks, POSSECover: a.telegramCover(p), POSSERevision: posseRevision(p, body, target.UID), POSSEReason: reason, POSSECanSend: canSend})
 }
 func telegramMessageURL(raw, target string) bool {
@@ -465,7 +513,8 @@ func saveSyndicationLink(ctx context.Context, db executor, p Post, link string) 
 }
 
 // New sends have no idempotency key. Only edits can safely retry an ambiguous result.
-func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string, spans []telegramSpan, tracks []telegramTrack, existing string) (state, link, detail string, retry int) {
+func (a *Server) sendTelegram(ctx context.Context, tx Transaction, p Post, spans []telegramSpan, tracks []telegramTrack, existing string) (state, link, detail string, retry int) {
+	cover := a.telegramCover(p)
 	var messageID int64
 	if existing != "" {
 		target := a.telegramTarget().UID
@@ -480,7 +529,7 @@ func (a *Server) sendTelegram(ctx context.Context, tx Transaction, cover string,
 	if len(tracks) > 0 || cover != "" {
 		method = "sendRichMessage"
 		var err error
-		data, contentType, err = a.richMedia(ctx, tx, cover, spans, tracks, messageID)
+		data, contentType, err = a.richMedia(ctx, tx, cover, p.CoverInfo().Grayscale, spans, tracks, messageID)
 		if err != nil {
 			return "failed", "", "Проверьте обложку и MP3. Общий размер аудио — до 30 МБ.", 0
 		}
@@ -607,10 +656,14 @@ func (a *Server) processSyndication(ctx context.Context) error {
 	if stillSending != "sending" || revision != job.Revision {
 		return nil
 	}
-	body, tracks, spans := a.telegramContent(p)
+	msg, err := a.telegramMessageFor(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	body, tracks, spans := msg.body, msg.tracks, msg.spans
 	state, link, detail, retry := "cancelled", "", "Запись или канал изменились. Обновите предпросмотр перед отправкой.", 0
 	if job.Body == body && possePublic(p) && job.Target == a.telegramTarget().UID && job.Revision == posseRevision(p, body, job.Target) {
-		state, link, detail, retry = a.sendTelegram(ctx, tx, a.telegramCover(p), spans, tracks, job.URL)
+		state, link, detail, retry = a.sendTelegram(ctx, tx, p, spans, tracks, job.URL)
 	}
 	if job.URL != "" {
 		// Even a failed edit must never turn into a fresh send on retry.
@@ -686,7 +739,11 @@ func (a *Server) saveAndQueueTelegram(ctx context.Context, p *Post) error {
 	if e != nil {
 		return e
 	}
-	if e = enqueueSyndication(ctx, tx, stored, target.UID, a.telegramText(stored)); e != nil {
+	msg, e := a.telegramMessageFor(ctx, tx, stored)
+	if e != nil {
+		return e
+	}
+	if e = enqueueSyndication(ctx, tx, stored, target.UID, msg.body); e != nil {
 		return e
 	}
 	return tx.Commit(ctx)

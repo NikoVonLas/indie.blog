@@ -379,3 +379,45 @@ func TestPOSSEUncertainResolutionAndReadiness(t *testing.T) {
 		t.Fatal("missing token enabled")
 	}
 }
+
+func (a *Server) telegramText(p Post) string {
+	body, _, _ := a.telegramContent(p, false)
+	return body
+}
+
+func TestTelegramEnglishFooter(t *testing.T) {
+	a := posseApp(t)
+	ctx := context.Background()
+	p := possePost(t, a, "translated")
+	en := p
+	en.ID = ""
+	en.Lang = "en"
+	en.MembersOnly = true
+	for _, public := range []bool{false, true} {
+		en.MembersOnly = !public
+		if err := a.Store.SavePost(ctx, &en); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := a.telegramMessageFor(ctx, a.Store.DB, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := msg.spans[len(msg.spans)-1]
+		if !public {
+			if last.Text != "Оригинал" {
+				t.Fatal(last)
+			}
+			continue
+		}
+		if last.Text != "English" || last.URL != a.Config.BaseURL+en.URL() || !strings.HasSuffix(msg.body, last.URL) {
+			t.Fatal(msg)
+		}
+		var payload struct {
+			Text    string
+			Preview struct{ URL string } `json:"link_preview_options"`
+		}
+		if err := json.Unmarshal(telegramPayload("@test", msg.spans, 0), &payload); err != nil || payload.Preview.URL != a.Config.BaseURL+p.URL() || !strings.HasSuffix(payload.Text, "Оригинал · English") {
+			t.Fatal(payload, err)
+		}
+	}
+}
