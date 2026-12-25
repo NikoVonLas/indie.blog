@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -94,5 +96,58 @@ func TestPOSSELinkOffsets(t *testing.T) {
 	}
 	if msg.Text != "😀 два слова\n\nсайт\n\nОригинал" || len(msg.Entities) != 3 || msg.Entities[0].Offset != 3 || msg.Entities[0].Length != 9 || msg.Entities[0].URL != a.Config.BaseURL+"/about/" || msg.Entities[1].URL != "https://example.org/" || msg.Entities[2].URL != a.Config.BaseURL+p.URL() {
 		t.Fatal(msg)
+	}
+}
+
+func TestPOSSECover(t *testing.T) {
+	a := posseApp(t)
+	p := possePost(t, a, "illustrated")
+	id := randomToken()
+	p.Image = "https://elsewhere.test/media/" + id
+	if a.telegramCover(p) != "" {
+		t.Fatal("remote cover")
+	}
+	p.Image = "/media/" + id
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 96, 64))); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := a.Store.DB.Exec(ctx, `INSERT INTO uploads(id,user_id,content_type,body) SELECT $1,id,'image/png',$2 FROM users WHERE name='owner'`, id, buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.SavePost(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.Store.PostID(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.posseHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		f, h, err := r.FormFile("cover")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		data, _ := io.ReadAll(f)
+		if !bytes.Equal(data, buf.Bytes()) || h.Header.Get("Content-Type") != "image/png" {
+			t.Fatal("wrong cover")
+		}
+		var msg struct {
+			Blocks []struct {
+				Type  string
+				Photo struct{ Media string }
+			}
+		}
+		if json.Unmarshal([]byte(r.FormValue("rich_message")), &msg) != nil || len(msg.Blocks) != 2 || msg.Blocks[0].Type != "photo" || msg.Blocks[0].Photo.Media != "attach://cover" || msg.Blocks[1].Type != "paragraph" {
+			t.Fatal("cover must precede text")
+		}
+		reply := strings.Replace(telegramSuccess, `"message_id":42`, `"message_id":42,"rich_message":{"blocks":[{"type":"photo","photo":[{"file_id":"xyz"}]}]}`, 1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply)), Header: http.Header{}}, nil
+	})}
+	queuePOSSE(t, a, p)
+	runPOSSE(t, a)
+	if j := jobPOSSE(t, a, p); j.State != "sent" {
+		t.Fatal(j.State, j.Detail)
 	}
 }

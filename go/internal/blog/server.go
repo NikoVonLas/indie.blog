@@ -51,6 +51,7 @@ type commentView struct {
 	HTML template.HTML
 }
 type page struct {
+	POSSECover                                                 string
 	POSSETracks                                                []telegramTrack
 	POSSECanSend                                               bool
 	Syndications                                               []Syndication

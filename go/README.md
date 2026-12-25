@@ -270,7 +270,7 @@ Micropub принимает Bearer в заголовке `Authorization` или 
 
 Use **Отправить в Telegram** on a saved post to review the message. Articles include a title and a summary of up to 700 UTF-16 units. Notes omit the title. The 4096-unit budget reserves space for the original URL, displayed as a linked “Оригинал” or “Original”. Inline HTTP(S) links and paragraph spacing survive conversion.
 
-Local MP3 uploads appear as players in a single [rich message](https://core.telegram.org/bots/api#sendrichmessage). The worker reads audio from the database, skips hidden and external media, and sends repeated uploads once. Combined audio is limited to 30 MiB. A missing or invalid file stops delivery. Edits and deletions do not change previously sent copies.
+An uploaded cover appears above the players and text. External cover URLs are not fetched. Local MP3 uploads appear as players in a single [rich message](https://core.telegram.org/bots/api#sendrichmessage). The worker reads audio from the database, skips hidden and external media, and sends repeated uploads once. Combined audio is limited to 30 MiB. A missing or invalid file stops delivery. Edits and deletions do not change previously sent copies.
 
 Настройки процесса приложения:
 

@@ -427,3 +427,5 @@ summary { cursor: pointer; color: var(--link-color); }
 @media (max-width: 355px) {
     .webring h2 { font-size: clamp(20px, 6.65vw, 24px); }
 }
+
+.posse-cover { display: block; max-width: 100%; max-height: 360px; margin: 0 auto 1em; }
