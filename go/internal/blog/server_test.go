@@ -146,6 +146,21 @@ func TestHTTPIntegration(t *testing.T) {
 	owner.login(t, "owner")
 	member := newBrowser(a)
 	member.login(t, "member")
+	t.Run("favicon links and assets", func(t *testing.T) {
+		page := anonymous.request("GET", "/", nil).Body.String()
+		for path, mime := range map[string]string{
+			"/static/favicon.svg": "image/svg+xml",
+			"/static/favicon.png": "image/png",
+		} {
+			if !strings.Contains(page, `rel="icon" type="`+mime+`"`) || !strings.Contains(page, `href="`+path+`"`) {
+				t.Errorf("missing favicon link for %s", path)
+			}
+			w := anonymous.request("GET", path, nil)
+			if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), mime) || w.Body.Len() == 0 {
+				t.Errorf("%s: status %d, type %q, size %d", path, w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+			}
+		}
+	})
 	t.Run("public and protected routes", func(t *testing.T) {
 		for _, path := range []string{"/", "/all/", "/notes/", "/notes/public/", "/rss/", "/feed.json", "/sitemap.xml", "/robots.txt", "/static/site.css", "/static/navigation.js", "/static/css/theme.css", "/static/fonts/Ubuntu-Regular.woff2", "/healthz"} {
 			w := anonymous.request("GET", path, nil)

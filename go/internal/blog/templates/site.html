@@ -1,5 +1,7 @@
 {{define "layout"}}<!doctype html>
 <html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}} · {{.Site.Title}}</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon.png">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg">
 <script src="/static/navigation.js"></script>{{if .ClientMessages}}<script id="ui-text" type="application/json">{{.ClientMessages}}</script>{{end}}{{if eq .Mode "post"}}<script defer src="/static/footnotes.js"></script><script defer src="/static/audio.js"></script><script type="module" src="/static/vendor/article.js"></script>{{end}}{{if or (eq .Mode "edit") (eq .Mode "profile") (eq .Mode "about-edit")}}<script defer src="/static/editor.js"></script>{{end}}<link rel="stylesheet" href="/static/site.css"><link rel="describedby" href="/llms.txt?lang={{.PreferredLang}}"><link rel="alternate" type="application/rss+xml" title="RSS" href="/rss/?lang={{.PreferredLang}}"><link rel="alternate" type="application/feed+json" title="JSON Feed" href="/feed.json?lang={{.PreferredLang}}">
 <link rel="indieauth-metadata" href="{{.Site.BaseURL}}/.well-known/oauth-authorization-server"><link rel="authorization_endpoint" href="{{.Site.BaseURL}}/indieauth/auth"><link rel="token_endpoint" href="{{.Site.BaseURL}}/indieauth/token"><link rel="micropub" href="{{.Site.BaseURL}}/micropub">
 {{if .AcceptsMentions}}<link rel="webmention" href="{{.Site.BaseURL}}/webmention">{{end}}
