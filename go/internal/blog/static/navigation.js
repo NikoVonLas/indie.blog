@@ -9,6 +9,22 @@ window.blogText = (text) => {
 (() => {
   document.documentElement.setAttribute('data-js', '');
   document.addEventListener('DOMContentLoaded', () => {
+    const share = document.querySelector('.footer-share');
+    if (share && typeof navigator.share === 'function') {
+      const url = document.querySelector('link[rel="canonical"]')?.href || location.href;
+      const data = { title: document.title, url };
+      if (!navigator.canShare || navigator.canShare(data)) {
+        share.hidden = false;
+        share.addEventListener('click', async () => {
+          try {
+            await navigator.share(data);
+          } catch (error) {
+            if (error.name !== 'AbortError') console.warn('Sharing failed', error.name);
+          }
+        });
+      }
+    }
+
     const language = document.querySelector('.language-picker');
     language?.addEventListener('submit', () => {
       language.querySelector('[name="next"]').value = location.pathname + location.search + location.hash;
